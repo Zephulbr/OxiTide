@@ -377,6 +377,16 @@ async function run(part, browser, width, height, dir) {
       check("and its cover is in place", now.playing !== title && near(middle(now.fly)[0], cx, 0.5) && now.fly.seen === 1, [now.playing, middle(now.fly)[0], now.fly.seen]);
       await sleep(200);
     }
+    // A finger takes the cover along; a key brings the next one in from the right, and the one before from the left.
+    for (const [name, key, side] of [["next key takes it to the left", ".player .transport .play + .key", -1], ["previous key to the right", ".player .transport .key", 1]]) {
+      const title = (await look()).playing;
+      await page.eval(`(() => { const at = window.__at = []; const end = performance.now() + 1200; const fly = document.querySelector(".fly"); (function step() { const r = fly.getBoundingClientRect(); at.push(r.x + r.width / 2 - ${cx}); if (performance.now() < end) requestAnimationFrame(step); })(); })()`);
+      await page.tap(await spot(key));
+      now = await until((s) => s.playing !== title, 3000);
+      await sleep(1000);
+      const off = (await page.eval("window.__at")).filter((x) => Math.abs(x) > 12).map(Math.sign);
+      check(`the ${name}, and the other comes from there`, now.playing !== title && off[0] === side && off[off.length - 1] === -side, off.join(""));
+    }
 
     /* ---- The seek line (RM2-D20) ---- */
     let was = asked("seek");

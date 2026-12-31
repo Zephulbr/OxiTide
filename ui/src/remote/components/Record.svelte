@@ -8,7 +8,7 @@
   import { motion } from "../motion";
   import { coverShape } from "../shape.svelte";
   import { GLIDE, Glide, OUT } from "../shell";
-  import { wayOf, type Way } from "../skips";
+  import { leaves, type Way } from "../skips";
   import { Spin } from "../spin";
   import { Turns } from "../turns.svelte";
   import type { Volume } from "../volume.svelte";
@@ -63,6 +63,8 @@
   /// `off`: on its way out. `out`: gone, and waiting.
   let stage: "still" | "off" | "out" | "in" = "still";
   let named = false;
+  /// The side it left on: the next one comes from the other.
+  let side: Way = 1;
   let waiting: ReturnType<typeof setTimeout> | null = null;
   let redraw: () => void = () => {};
   let upright: () => void = () => {};
@@ -74,24 +76,25 @@
   /// Where nothing of it is seen any more.
   const far = () => (shell.panel.at > 0.5 ? 90 : shell.room.width * 0.78);
 
-  /// Rolls it away. The next one comes as soon as its track is known (`known`: it is already).
-  export function roll(way: Way, known: boolean) {
+  /// Rolls it away to the side `to`. The next one comes as soon as its track is known (`known`: it is already).
+  export function roll(to: Way, known: boolean) {
     named ||= known;
     if (stage === "off") return;
-    if (stage === "out") return void (named && change(way));
+    if (stage === "out") return void (named && change());
     if (motion(1) === 0 || shell.player.at < 0.5) {
       shell.slid.set(0);
       return settle();
     }
     stage = "off";
-    shell.slid.to(way * far(), 180, (u) => u * u, () => {
+    side = to;
+    shell.slid.to(side * far(), 180, (u) => u * u, () => {
       stage = "out";
-      if (named) change(way);
-      else wait(WAIT_MS, () => change(way));
+      if (named) change();
+      else wait(WAIT_MS, change);
     });
   }
 
-  function change(way: Way) {
+  function change() {
     const was = art(shown, size);
     const next = track.cover ?? null;
     const enter = () => {
@@ -101,7 +104,7 @@
       stage = "in";
       named = false;
       upright();
-      shell.slid.set(-way * far());
+      shell.slid.set(-side * far());
       shell.slid.to(0, 360, OUT, () => {
         stage = "still";
         cut = false;
@@ -140,7 +143,7 @@
         if (stage === "still") shown = cover;
         return;
       }
-      roll(wayOf(before.index, now.index, store.state?.queueLen ?? 0), true);
+      roll(leaves(before.index, now.index, store.state?.queueLen ?? 0), true);
     });
   });
   $effect(() => () => {

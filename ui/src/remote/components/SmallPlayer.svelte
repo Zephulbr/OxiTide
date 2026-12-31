@@ -12,7 +12,7 @@
   import { motion } from "../motion";
   import { coverShape } from "../shape.svelte";
   import { GLIDE, Glide } from "../shell";
-  import { skip } from "../skips";
+  import { leaves, skip, type Way } from "../skips";
   import { Turns } from "../turns.svelte";
 
   /// What plays, at the bottom of every page (RM2-D10 to D14): the cover, and a bar of glass that comes out of it.
@@ -132,22 +132,22 @@
 
   /* ---- A new track ---- */
 
-  /// Which way the last skip went: the title comes in from there.
-  let came: 1 | -1 = 1;
-  let shownId = "";
+  /// The side a finger took the last title to. The next one comes from the other.
+  let swept: Way | null = null;
+  let shown: { id: string; index: number | null } | null = null;
   $effect(() => {
-    const id = track.trackId;
+    const now = { id: track.trackId, index: store.state?.currentIndex ?? null };
     untrack(() => {
-      const first = shownId === "";
-      if (id === shownId) return;
-      shownId = id;
-      if (!first && motion(1) > 0) {
-        words?.animate?.([{ opacity: 0, transform: `translateX(${-came * 26}px)` }, { opacity: 1, transform: "none" }], {
-          duration: 300,
-          easing: "cubic-bezier(0.2, 0.7, 0.3, 1)",
-        });
-      }
-      came = 1;
+      const before = shown;
+      shown = now;
+      if (!before || before.id === now.id) return;
+      const side = swept ?? leaves(before.index, now.index, store.state?.queueLen ?? 0);
+      swept = null;
+      if (motion(1) === 0) return;
+      words?.animate?.([{ opacity: 0, transform: `translateX(${-side * 26}px)` }, { opacity: 1, transform: "none" }], {
+        duration: 300,
+        easing: "cubic-bezier(0.2, 0.7, 0.3, 1)",
+      });
     });
   });
 
@@ -225,8 +225,9 @@
       } else if (mode === "skip") {
         const way = lifted ? swiped(lone ? SWIPES.lone : SWIPES.small, finger.dx, finger.speed("x", time)) : 0;
         if (words) words.style.transform = "";
-        if (way) came = way;
+        if (way) swept = way;
         const to = way ? skip(remote, way) : false;
+        if (!to) swept = null;
         if (lone) {
           shell.pulled.to(0, 300);
           // Through: the sign stays for a moment.

@@ -2192,8 +2192,9 @@ pages still have their first look. Reference: `ui/design/phone/reference-mockup.
     in 12s and runs out on pause. The light is two radial gradients: Chromium needs a quarter of a second for its first
     conic one, which was the moment the player opened.
   - **Sleeve:** upright; on pause it steps back to 94.5%.
-  - **A new track:** the record rolls away (180ms) and the next one rolls in from the other side (360ms), with the
-    finger or by itself. A sleeve leans instead. It waits out of sight for the PC to name the track, at most 0.9s.
+  - **A new track:** the record rolls away (180ms) and the next one rolls in from the other side (360ms). A swipe takes
+    it along with the finger. A key or the end of a track is the other way round: the next one comes from the right,
+    the one before from the left. The small player's title goes the same way. A sleeve leans instead. It waits out of sight for the PC to name the track, at most 0.9s.
 - **Seek line** (`SeekLine.svelte`, `wave.ts`): flat, 3.5px, with a knob. Under a finger it lifts by 15px and ripples
   evenly to both sides, with the time in a small plate above it; let go, it swings out (560ms). The PC hears the place
   when the finger lifts. At the right is the time that is left. Keys: arrows 5s, Home, End.

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Remote } from "./context";
-import { wayOf } from "./skips";
+import { leaves } from "./skips";
 import { Volume } from "./volume.svelte";
 import { canTurn, isTurn, keyPlace, linePath, onCover, Turn } from "./volumeTurn";
 import { LINE_Y, settling, timeAt, wavePath, waveY } from "./wave";
@@ -105,12 +105,12 @@ describe("the seek line", () => {
 
 describe("which way the queue went", () => {
   it("is on for the next one and round the end, back for one before it", () => {
-    expect(wayOf(1, 2, 5)).toBe(1);
-    expect(wayOf(1, 4, 5)).toBe(1);
-    expect(wayOf(3, 1, 5)).toBe(-1);
-    expect(wayOf(4, 0, 5)).toBe(1);
-    expect(wayOf(null, 2, 5)).toBe(1);
-    expect(wayOf(2, null, 5)).toBe(1);
+    expect(leaves(1, 2, 5)).toBe(-1);
+    expect(leaves(1, 4, 5)).toBe(-1);
+    expect(leaves(3, 1, 5)).toBe(1);
+    expect(leaves(4, 0, 5)).toBe(-1);
+    expect(leaves(null, 2, 5)).toBe(-1);
+    expect(leaves(2, null, 5)).toBe(-1);
   });
 });
 

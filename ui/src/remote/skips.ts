@@ -17,10 +17,11 @@ export function skip({ store, api, actions }: Remote, way: Way): QueueItem | boo
   return next ?? true;
 }
 
-/// Which way the queue went from row `before` to row `after` of `length`: round the end is on. A jump goes the way
-/// it looks in the list.
-export function wayOf(before: number | null, after: number | null, length: number): Way {
-  if (before === null || after === null) return 1;
-  if (after === 0 && before === length - 1) return 1;
-  return after < before ? -1 : 1;
+/// To which side the cover leaves (1 is right) when no finger takes it along, from row `before` to row `after` of
+/// `length`: on brings the next one in from the right, back the one before from the left. Round the end is on, and a
+/// jump goes the way it looks in the list. A swipe is the other way round: there the cover goes with the finger.
+export function leaves(before: number | null, after: number | null, length: number): Way {
+  if (before === null || after === null) return -1;
+  if (after === 0 && before === length - 1) return -1;
+  return after < before ? 1 : -1;
 }
