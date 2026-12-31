@@ -100,7 +100,7 @@ From sources, not tried on the owner's phone:
 
 | # | Decision |
 |---|---|
-| RM2-D16 | **It slides up over the page** and follows the finger, up from the small player and down again. The small cover grows into the big one. A chevron and Back close it too. |
+| RM2-D16 | **It slides up over the page** and follows the finger, up from the small player and down again. The small cover grows into the big one. A finger down from anywhere closes it, but for the cover, where it is the volume, and what scrolls (owner, after the first try). A chevron and Back close it too. |
 | RM2-D17 | **The cover is the PC's:** a record that turns, or the sleeve. The PC tells the phone its current mode's *Cover shape*. *Remote settings* in the player's ⋯ menu can hold it: Same as the PC, Disc, Sleeve. That choice stays on the phone. |
 | RM2-D18 | **Volume is a turn on the cover.** Turning a finger round the outer part of it changes the level; 62 % of the cover's width is all of it. A thin line shows the level only then. A tap shows −, + and mute. At a fixed volume it says so and does nothing. |
 | RM2-D19 | **A swipe on the big cover** changes the track: right = next, left = previous (RM2-D14). The record leaves and the next one follows from the other side. |
@@ -223,6 +223,8 @@ browser.
 - **Phone:** while a finger moves, only `transform`, `opacity` and `clip-path` change, except that the small player's
   glass also changes its size while the bottom makes room. At most two blurred surfaces lie over a scrolling page. The page under the open player is not drawn, and shelves off the screen are skipped
   (`content-visibility`). The record stops when paused, hidden or covered.
+- The room behind the pages is blurred once per cover, on a small canvas, not in every frame, and stops drifting while
+  something scrolls. `pc.mjs --measure` counts a phone's frames, with one part of the page off at a time.
 - The owner's phone is the judge of smoothness; headless browsers show no blur. The mock-up scrolled smoothly on it
   with its glass on (owner, version 3).
 
@@ -248,7 +250,7 @@ The first three were tried on the owner's phone on 2026-12-31 (`plans/notes/2026
   px from it and lost three of five; at 26 px it lost none. Another phone may have a wider strip.
 - **The keyboard** in Firefox. Settled: `interactive-widget` works there. Safari does not have it.
 - **Back in Firefox loaded the page again,** once, on the test page, after the player was opened by a swipe. Not seen
-  in Firefox on a PC. Open until the owner tries phase 1.
+  in Firefox on a PC, nor reported from the owner's try of phase 1.
 - **A swipe in Chromium swallows the next taps.** It starts a scroll of its own after a quick swipe, even where
   `touch-action` forbids it, and drops every tap until that ends, up to a second later. Settled: there the page refuses
   the touch once it has taken the finger (`drags.ts`). Firefox does not do it and is spared the cost.
