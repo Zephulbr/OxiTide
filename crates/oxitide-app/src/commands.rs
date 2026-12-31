@@ -5393,6 +5393,8 @@ pub fn set_ui_mode(state: State<'_, AppState>, mode: UiMode) -> Result<ModeLook,
     let look = config.ui.switch_mode(mode);
     config.save()?;
     state.set_config(config);
+    // Each mode keeps its own cover shape.
+    crate::remote::host::setting_changed(&state);
     Ok(look)
 }
 
@@ -5447,6 +5449,7 @@ pub fn set_cover_shape(state: State<'_, AppState>, shape: CoverShape) -> Result<
     config.ui.cover_shape = shape;
     config.save()?;
     state.set_config(config);
+    crate::remote::host::setting_changed(&state);
     Ok(())
 }
 

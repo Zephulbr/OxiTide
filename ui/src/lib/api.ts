@@ -1824,6 +1824,9 @@ export interface RemoteState {
   /// Whether *Play on* has anything to offer: "Show Connect devices" is on and the PC
   /// knows a device. Answered without a browse; absent from an older PC.
   castAvailable?: boolean;
+  /// Whether the PC draws the playing cover as a record or a sleeve; absent from an
+  /// older PC, which draws a record.
+  coverShape?: "disc" | "sleeve";
 }
 export interface RemoteQueuePage {
   items: QueueItem[];

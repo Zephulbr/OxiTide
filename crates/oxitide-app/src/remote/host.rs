@@ -16,7 +16,7 @@ use super::rpc::{self, RemoteCommand};
 use super::{
     qr, Asset, AssetSource, BoxFuture, RemoteEvents, RemoteOptions, RemoteService, RemoteSession,
 };
-use crate::config::RemoteConfig;
+use crate::config::{CoverShape, RemoteConfig};
 use crate::state::AppState;
 
 /// Whether a source other than TIDAL can serve the phone: it is switched on and
@@ -115,6 +115,10 @@ impl<R: Runtime> RemoteSession for TauriSession<R> {
         let state = self.app.state::<AppState>();
         let show_devices = state.show_connect_devices();
         state.cast.controller.cast_available(show_devices)
+    }
+
+    fn cover_shape(&self) -> CoverShape {
+        self.app.state::<AppState>().cover_shape()
     }
 
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>> {
@@ -391,6 +395,13 @@ pub fn revoke_device<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), Str
 pub fn session_changed(state: &AppState, kind: SessionKind) {
     if let Some(service) = state.remote() {
         service.notify_session(kind);
+    }
+}
+
+/// Tell connected phones about a setting they show and the engine doesn't know.
+pub fn setting_changed(state: &AppState) {
+    if let Some(service) = state.remote() {
+        service.notify_state();
     }
 }
 

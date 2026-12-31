@@ -16,6 +16,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
 use super::RemoteSession;
+use crate::config::CoverShape;
 
 /// State events are coalesced to at most 10 per second.
 pub const STATE_INTERVAL: Duration = Duration::from_millis(100);
@@ -76,6 +77,9 @@ pub struct RemoteState {
     /// Whether *Play on* has anything to offer: *Show Connect devices* on and a known
     /// device. Answered without a browse (TC-D8).
     pub cast_available: bool,
+    /// Whether the PC draws the playing cover as a record or a sleeve (RM2-D17); the
+    /// phone does the same unless its own setting says otherwise.
+    pub cover_shape: CoverShape,
 }
 
 impl RemoteState {
@@ -100,6 +104,7 @@ impl RemoteState {
             dsp_stages: Vec::new(),
             cast_device: None,
             cast_available: false,
+            cover_shape: CoverShape::default(),
         }
     }
 }
@@ -126,8 +131,8 @@ fn track(item: &QueueItem, explicit: Option<bool>, audio_quality: Option<String>
 }
 
 /// Convert an engine snapshot; `explicit` is the cached flag for the current
-/// track (queue items carry none). `cast_available` is the hub's to set
-/// (`RemoteSession::cast_available`).
+/// track (queue items carry none). `cast_available` and `cover_shape` are the
+/// hub's to set (`Hub::with_session`).
 pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> RemoteState {
     RemoteState {
         logged_in: true,
@@ -156,6 +161,7 @@ pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> Re
         dsp_stages: state.dsp_stages.iter().map(|s| s.to_string()).collect(),
         cast_device: state.cast.as_ref().map(|cast| cast.device_name.clone()),
         cast_available: false,
+        cover_shape: CoverShape::default(),
     }
 }
 
@@ -352,23 +358,34 @@ impl Hub {
         let _ = self.tx.send(event);
     }
 
+    /// What the phone shows that the engine doesn't know. Reads the app's own
+    /// locks: call it before taking `inner`.
+    fn with_session(&self) -> impl FnOnce(RemoteState) -> RemoteState {
+        let cast_available = self.session.cast_available();
+        let cover_shape = self.session.cover_shape();
+        move |state| RemoteState {
+            cast_available: cast_available && state.logged_in,
+            cover_shape,
+            ..state
+        }
+    }
+
     /// A fresh full state from the engine (snapshot on connect / resync).
     pub fn snapshot(&self) -> RemoteState {
         let logged_in = self.session.logged_in();
-        let Some(playback) = self.session.playback().filter(|_| logged_in) else {
-            return RemoteState::idle(logged_in);
-        };
+        let with_session = self.with_session();
+        let playback = self.session.playback().filter(|_| logged_in);
         let explicit = playback
-            .current
             .as_ref()
-            .and_then(|c| self.session.explicit(&c.track_id));
-        let cast_available = self.session.cast_available();
+            .and_then(|p| self.session.explicit(&p.current.as_ref()?.track_id));
         let mut inner = self.inner.lock().unwrap();
-        let rev = inner.rev.observe(fingerprint(&playback.queue));
-        let state = RemoteState {
-            cast_available,
-            ..slim(&playback, explicit, rev)
-        };
+        let state = with_session(match &playback {
+            Some(playback) => {
+                let rev = inner.rev.observe(fingerprint(&playback.queue));
+                slim(playback, explicit, rev)
+            }
+            None => RemoteState::idle(logged_in),
+        });
         inner.latest = Some(state.clone());
         state
     }
@@ -402,13 +419,10 @@ impl Hub {
                     .current
                     .as_ref()
                     .and_then(|c| self.session.explicit(&c.track_id));
-                let cast_available = self.session.cast_available();
+                let with_session = self.with_session();
                 let mut inner = self.inner.lock().unwrap();
                 let rev = inner.rev.observe(fingerprint(&playback.queue));
-                inner.latest = Some(RemoteState {
-                    cast_available,
-                    ..slim(playback, explicit, rev)
-                });
+                inner.latest = Some(with_session(slim(playback, explicit, rev)));
                 self.schedule_state(&mut inner);
             }
             EngineEvent::NowPlaying(item) => {
@@ -489,6 +503,15 @@ impl Hub {
         }
         self.send(HubEvent::Session(kind));
         self.send(HubEvent::State(Arc::new(self.snapshot())));
+    }
+
+    /// Something of the state changed that the engine has no event for (a setting).
+    pub fn notify_state(self: &Arc<Self>) {
+        if self.clients() == 0 {
+            return;
+        }
+        let _ = self.snapshot();
+        self.schedule_state(&mut self.inner.lock().unwrap());
     }
 
     pub fn notify_favorite(&self, change: FavoriteChange) {
@@ -670,6 +693,7 @@ pub(crate) mod tests {
         pub logged_in: std::sync::atomic::AtomicBool,
         pub playback: Mutex<Option<PlaybackState>>,
         pub lookups: AtomicUsize,
+        pub shape: Mutex<CoverShape>,
         pub commands: Mutex<Vec<String>>,
         /// Covers the Local index "knows", by content hash.
         pub covers: Mutex<std::collections::HashMap<String, Vec<u8>>>,
@@ -697,6 +721,10 @@ pub(crate) mod tests {
         fn explicit(&self, _track_id: &TrackRef) -> Option<bool> {
             self.lookups.fetch_add(1, Ordering::SeqCst);
             Some(true)
+        }
+        fn cover_shape(&self) -> CoverShape {
+            self.lookups.fetch_add(1, Ordering::SeqCst);
+            *self.shape.lock().unwrap()
         }
         fn command(
             &self,
@@ -783,6 +811,39 @@ pub(crate) mod tests {
         assert_eq!(signed_out["castAvailable"], false);
     }
 
+    /// RM2-D17: the engine has no event for the PC's cover shape.
+    #[tokio::test]
+    async fn a_cover_shape_reaches_a_phone_without_an_engine_event() {
+        let session = FakeSession::with(playback(vec![item(1)], Some(0)));
+        let hub = Hub::new(session.clone(), Some(tokio::runtime::Handle::current()));
+        let (_tx, shutdown) = watch::channel(false);
+        let mut stream = Box::pin(client_stream(hub.clone(), "d1".into(), shutdown, ()));
+        let shape = |frame: &SseMessage| {
+            let state: serde_json::Value = serde_json::from_str(&frame.data).unwrap();
+            state["coverShape"].clone()
+        };
+        assert_eq!(shape(&stream.next().await.unwrap()), "disc");
+
+        *session.shape.lock().unwrap() = CoverShape::Sleeve;
+        hub.notify_state();
+        let told = stream.next().await.unwrap();
+        assert_eq!((told.event, shape(&told)), ("state", "sleeve".into()));
+
+        // A second change right after it is told with the next state, not lost.
+        *session.shape.lock().unwrap() = CoverShape::Disc;
+        hub.notify_state();
+        let next = tokio::time::timeout(Duration::from_secs(1), stream.next());
+        assert_eq!(shape(&next.await.unwrap().unwrap()), "disc");
+
+        // The engine's own events carry it as well, and so does a signed-out PC.
+        *session.shape.lock().unwrap() = CoverShape::Sleeve;
+        hub.on_engine_event(&EngineEvent::State(playback(vec![item(1)], Some(0))));
+        let next = tokio::time::timeout(Duration::from_secs(1), stream.next());
+        assert_eq!(shape(&next.await.unwrap().unwrap()), "sleeve");
+        session.logged_in.store(false, Ordering::SeqCst);
+        assert_eq!(hub.snapshot().cover_shape, CoverShape::Sleeve);
+    }
+
     #[test]
     fn a_fixed_volume_shows_full_and_locks_the_phone_control() {
         let mut playback = playback(vec![item(1)], Some(0));
@@ -834,6 +895,7 @@ pub(crate) mod tests {
             duration_ms: 2,
             lead_ms: 0,
         });
+        hub.notify_state();
         assert_eq!(session.lookups.load(Ordering::SeqCst), 0);
         assert!(hub.inner.lock().unwrap().latest.is_none());
     }

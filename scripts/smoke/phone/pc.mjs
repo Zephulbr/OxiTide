@@ -3,7 +3,8 @@
 // this server only.
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--no-tidal] [--local] [--empty] [--slow <ms>]
+//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--no-tidal] [--local] [--empty] [--sleeve] [--fixed]
+//                                     [--slow <ms>]
 //
 // --lan        also answers phones on the same network (private addresses only); without it, this computer alone
 // --measure    the page scrolls by itself for a minute and says how evenly (measure.js); the result is printed, and
@@ -11,6 +12,8 @@
 // --no-tidal   TIDAL is signed out as a source
 // --local      a Local library is there too
 // --empty      nothing plays and the queue is empty
+// --sleeve     the PC draws the playing cover as a sleeve, not a record
+// --fixed      the PC's volume is fixed at 100% (exclusive output)
 // --slow <ms>  how long every answer takes (40)
 
 import { createServer } from "node:http";
@@ -163,7 +166,7 @@ function palette(ref, theme) {
 /* ---- The PC ---- */
 
 /// `loaded` hears of every time a phone loads the page. With `measured` the page measures itself and that is told.
-export function createPc({ tidal = true, local = false, empty = false, slow = 40, loaded = () => {}, measured = null } = {}) {
+export function createPc({ tidal = true, local = false, empty = false, sleeve = false, fixed = false, slow = 40, loaded = () => {}, measured = null } = {}) {
   const queueRow = (t) => ({
     track_id: `tidal:${t.id}`, title: t.title, artist: t.artists[0].name, album: t.album.title, duration_secs: t.duration,
     cover: t.album.cover,
@@ -173,6 +176,7 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
   let index = empty ? null : 3;
   let playing = !empty;
   let volume = 0.62;
+  let coverShape = sleeve ? "sleeve" : "disc";
   let shuffle = false;
   let repeat = "off";
   let at = { ms: 63_000, since: Date.now() };
@@ -199,8 +203,8 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
       currentIndex: index,
       positionMs: position(),
       durationMs: (current?.duration_secs ?? 0) * 1000,
-      volume,
-      volumeFixed: false,
+      volume: fixed ? 1 : volume,
+      volumeFixed: fixed,
       shuffle,
       repeat,
       queueLen: queue.length,
@@ -210,6 +214,7 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
       dspStages: [],
       castDevice: null,
       castAvailable: false,
+      coverShape,
     };
   };
   const send = (name, data) => {
@@ -461,6 +466,11 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
     server,
     calls,
     state,
+    /// Someone at the PC picks the other cover shape.
+    shape: (to) => {
+      coverShape = to;
+      tell();
+    },
     listen: (port = 0, host = "127.0.0.1") =>
       new Promise((resolve, reject) => {
         server.once("error", reject);
@@ -499,7 +509,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await appendFile(keep, `${JSON.stringify({ at: new Date().toISOString(), ...found })}\n`);
   };
   const pc = createPc({
-    tidal: !has("--no-tidal"), local: has("--local"), empty: has("--empty"), slow: value("--slow", 40),
+    tidal: !has("--no-tidal"), local: has("--local"), empty: has("--empty"), sleeve: has("--sleeve"), fixed: has("--fixed"),
+    slow: value("--slow", 40),
     loaded, measured: has("--measure") ? measured : null,
   });
   // Not 4190: browsers refuse it, as a mail protocol's port.

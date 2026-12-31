@@ -27,6 +27,7 @@ use oxitide_core::TrackRef;
 use serde_json::Value;
 use tokio::sync::watch;
 
+use crate::config::CoverShape;
 use events::{FavoriteChange, Hub, SessionKind};
 use pairing::{DeviceStore, PairRequestDto};
 use rpc::RemoteCommand;
@@ -47,6 +48,10 @@ pub trait RemoteSession: Send + Sync + 'static {
     /// answered without a browse.
     fn cast_available(&self) -> bool {
         false
+    }
+    /// `RemoteState.coverShape`: how the PC draws the playing cover (RM2-D17).
+    fn cover_shape(&self) -> CoverShape {
+        CoverShape::default()
     }
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>>;
     /// The JPEG cover of the Local image whose content hash is `id`, at one of
@@ -199,5 +204,11 @@ impl RemoteService {
         // Never touch the engine from the caller's thread (it may be an
         // engine listener): the snapshot runs on the runtime.
         tauri::async_runtime::spawn(async move { hub.notify_session(kind) });
+    }
+
+    /// A setting the phones show changed (`Hub::notify_state`).
+    pub fn notify_state(&self) {
+        let hub = self.ctx.hub.clone();
+        tauri::async_runtime::spawn(async move { hub.notify_state() });
     }
 }

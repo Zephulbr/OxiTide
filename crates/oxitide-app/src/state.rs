@@ -225,6 +225,11 @@ impl AppState {
         self.config.lock().unwrap().connect.show_devices
     }
 
+    /// The playing cover's shape, for the same readers.
+    pub fn cover_shape(&self) -> crate::config::CoverShape {
+        self.config.lock().unwrap().ui.cover_shape
+    }
+
     /// Store `config` and let the registry follow its `[sources]` section.
     /// Returns the source infos the section change has to announce (empty when
     /// nothing moved), so a command that writes the section can emit them.
