@@ -6,8 +6,8 @@
 //
 // Exit code 0 when every check holds. A headless browser has no address bar, no keyboard and no edge of the screen
 // that means Back: those, and how smooth it is, only a phone can show. A finger made by Firefox's test interface
-// scrolls nothing (nor does it on a bare page), so there the page is scrolled by its scrollbar, which lies at the side
-// where the finger goes down, and what a finger scrolls elsewhere is left out. Firefox's pictures (--shots) are also drawn without the blur behind the glass.
+// scrolls nothing (nor does it on a bare page), so there a wheel scrolls the page, and what a finger scrolls elsewhere
+// is left out. Firefox's pictures (--shots) are also drawn without the blur behind the glass.
 
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -126,12 +126,12 @@ async function run(part, browser, width, height, dir) {
 
     /* ---- It makes room (RM2-D12), and the cover that stays skips (RM2-D13) ---- */
     const side = [width - 12, height * 0.55];
-    await page.drag(side, [side[0], side[1] - 260], 260, 40);
+    await page.scroll(side, 260, 260);
     now = await until((s) => near(s.cover?.w, 56) && s.pill.seen === 0);
     await sleep(500);
     now = await look();
     await shot("away");
-    check("scrolling down leaves the cover alone, 56, at the right, 26 from the edge", near(now.cover?.w, 56) && near(now.cover?.right, 26) && near(now.cover?.below, 15), now.cover);
+    check("scrolling down leaves the cover alone, 56, at the right, 26 from the edge", near(now.cover?.w, 56) && near(now.cover?.right, 26) && near(now.cover?.below, 15), [now.y, now.room, now.cover]);
     check("the ring goes round it", near(now.ring?.w, 66) && near(now.ring?.right, 21) && now.ring?.seen > 0.9, now.ring);
     check("the pill is gone", now.pill?.seen === 0, now.pill?.seen);
     let at = pc.state().currentIndex;
@@ -147,9 +147,9 @@ async function run(part, browser, width, height, dir) {
     await page.drag(middle(now.cover), [middle(now.cover)[0], Math.min(height - 1, middle(now.cover)[1] + 40)], 160, 120);
     now = await until((s) => s.pill?.seen > 0.99 && near(s.cover?.w, 76));
     check("pulled down, the rest comes back", now.pill?.seen > 0.99 && near(now.cover?.w, 76), [now.pill?.seen, now.cover?.w]);
-    await page.drag(side, [side[0], side[1] - 260], 260, 40);
+    await page.scroll(side, 260, 260);
     now = await until((s) => s.pill?.seen === 0);
-    await page.drag([side[0], height * 0.3], [side[0], height * 0.3 + 160], 200, 40);
+    await page.scroll([side[0], height * 0.3], -160, 200);
     now = await until((s) => s.pill?.seen > 0.99);
     check("scrolling up brings it back too", now.pill?.seen > 0.99, now.pill?.seen);
 
@@ -787,7 +787,7 @@ async function run(part, browser, width, height, dir) {
     now = await look();
     check("the keys are 52 high, 10 over the small player, at its right end", near(keys.h, 52) && near(keys.w, 190) && near(keys.right, 10) && near(now.cover.y - keys.y - keys.h, 10), [keys, now.cover]);
     check("from the left the menu, Play, Shuffle and the search", (await labels()).join() === "More for Sunday, slowly,Play,Shuffle,Filter tracks", await labels());
-    // By its scrollbar, further than it takes for the bottom to make room.
+    // Further than it takes for the bottom to make room.
     for (let y = 60; y <= 700; y += 80) { await page.eval(`window.scrollTo(0, ${y})`); await sleep(30); }
     const title = await have(name, (box) => box?.seen === 1);
     check("scrolled away, the title stands at the top, in the middle", title.seen === 1 && near(title.x + title.w / 2, width / 2, 2) && near((await one("main .sheet.top .bar .piece")).y, 8), title);

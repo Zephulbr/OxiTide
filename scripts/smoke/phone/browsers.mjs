@@ -30,6 +30,12 @@ export const find = (name) => PLACES[name].find((file) => file && existsSync(fil
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/// The keys a check presses: what Chromium calls them and their number, and WebDriver's character.
+const KEYS = {
+  Tab: [9, "\uE004"], Enter: [13, "\uE007"], Escape: [27, "\uE00C"], Shift: [16, "\uE008"],
+  ArrowLeft: [37, "\uE012"], ArrowUp: [38, "\uE013"], ArrowRight: [39, "\uE014"], ArrowDown: [40, "\uE015"],
+};
+
 /// A line to the browser: numbered requests, their answers, and events. When the browser dies, whatever still waits for
 /// an answer fails, and so does whatever is asked after it.
 async function connect(url, onEvent) {
@@ -70,14 +76,14 @@ async function gone(child, profile) {
   await rm(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }).catch(() => {});
 }
 
-async function chromium(dir, { width, height, light, still }) {
+async function chromium(dir, { width, height, light, still, contrast, lang = "en-US" }) {
   const profile = await mkdtemp(path.join(dir, "chromium-"));
   const child = spawn(
     find("chromium"),
     [
       "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--disable-extensions",
       "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync",
-      "--disable-default-apps", "--mute-audio", "--hide-scrollbars", "about:blank",
+      "--disable-default-apps", "--mute-audio", "--hide-scrollbars", `--accept-lang=${lang}`, "about:blank",
     ],
     { stdio: "ignore" },
   );
@@ -103,11 +109,16 @@ async function chromium(dir, { width, height, light, still }) {
     features: [
       { name: "prefers-color-scheme", value: light ? "light" : "dark" },
       { name: "prefers-reduced-motion", value: still ? "reduce" : "no-preference" },
+      { name: "forced-colors", value: contrast ? "active" : "none" },
     ],
   });
   const finger = (type, at) => line.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
   return {
     log,
+    /// Scrolls the page by `by` px with a finger at `at`.
+    scroll(at, by, ms) {
+      return this.drag(at, [at[0], at[1] - by], ms, 40);
+    },
     goto: async (url) => {
       await line.send("Page.navigate", { url });
     },
@@ -140,6 +151,12 @@ async function chromium(dir, { width, height, light, still }) {
       await sleep(40);
       await finger("touchEnd");
     },
+    /// Presses a key of `KEYS`, with Shift held if `back`.
+    key: async (key, back = false) => {
+      const press = { key, code: key, windowsVirtualKeyCode: KEYS[key][0], modifiers: back ? 8 : 0, ...(key === "Enter" ? { text: "\r" } : {}) };
+      await line.send("Input.dispatchKeyEvent", { type: "keyDown", ...press });
+      await line.send("Input.dispatchKeyEvent", { type: "keyUp", ...press, text: undefined });
+    },
     close: async () => {
       await line.send("Browser.close").catch(() => {});
       line.close();
@@ -148,7 +165,7 @@ async function chromium(dir, { width, height, light, still }) {
   };
 }
 
-async function firefox(dir, { width, height, light, still }) {
+async function firefox(dir, { width, height, light, still, lang = "en-US" }) {
   const profile = await mkdtemp(path.join(dir, "firefox-"));
   const prefs = {
     "browser.shell.checkDefaultBrowser": false,
@@ -156,7 +173,7 @@ async function firefox(dir, { width, height, light, still }) {
     "toolkit.telemetry.enabled": false,
     "app.update.enabled": false,
     "browser.startup.homepage_override.mstone": "ignore",
-    "intl.accept_languages": "en-US, en",
+    "intl.accept_languages": `${lang}, en`,
     "dom.w3c_touch_events.enabled": 1,
     "layout.css.prefers-color-scheme.content-override": light ? 1 : 0,
     "ui.prefersReducedMotion": still ? 1 : 0,
@@ -213,9 +230,21 @@ async function firefox(dir, { width, height, light, still }) {
       const { data } = await line.send("browsingContext.captureScreenshot", { context });
       await writeFile(to, Buffer.from(data, "base64"));
     },
+    /// Its fingers scroll nothing, so a wheel does it.
+    scroll: ([x, y], by, ms) =>
+      line.send("input.performActions", {
+        context,
+        actions: [{ type: "wheel", id: "wheel", actions: [{ type: "scroll", x: Math.round(x), y: Math.round(y), deltaX: 0, deltaY: by, duration: ms }] }],
+      }),
     drag: (from, to, ms, rest = 0) =>
       finger([move(from), down, move(to, ms), ...(rest ? [{ type: "pause", duration: rest }] : []), up]),
     tap: (at) => finger([move(at), down, { type: "pause", duration: 40 }, up]),
+    key: (key, back = false) => {
+      const press = [{ type: "keyDown", value: KEYS[key][1] }, { type: "keyUp", value: KEYS[key][1] }];
+      const shift = (type) => ({ type, value: KEYS.Shift[1] });
+      const actions = back ? [shift("keyDown"), ...press, shift("keyUp")] : press;
+      return line.send("input.performActions", { context, actions: [{ type: "key", id: "keys", actions }] });
+    },
     close: async () => {
       await line.send("browser.close").catch(() => {});
       line.close();
@@ -225,5 +254,5 @@ async function firefox(dir, { width, height, light, still }) {
 }
 
 /// Opens `name` ("chromium" or "firefox") as a phone of `width` × `height`. `light` and `still` are the phone's own
-/// settings for a light theme and for less motion.
+/// settings for a light theme and for less motion; `contrast` is a contrast theme (Chromium only), `lang` its language.
 export const launch = (name, dir, screen) => ({ chromium, firefox })[name](dir, screen);
