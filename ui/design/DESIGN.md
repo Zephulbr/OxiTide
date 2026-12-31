@@ -2143,7 +2143,9 @@ as a cover's does).
 
 ## 4. Phone remote (Track 11)
 
-The phone page served by the LAN remote is a separate entry, not a fourth mode.
+The phone page served by the LAN remote is a separate entry, not a fourth mode. Its second version (v2.1, spec
+`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell below is new; what is inside the
+player, and the pages, still have their first look. Reference: `ui/design/phone/reference-mockup.html`.
 
 - **Look:** Atmosphere tokens (`data-mode="atmosphere"`) with **Dynamic color (full)**: the PC
   analyses the current cover (`analyze_cover` over RPC, cached on the PC) and the page
@@ -2156,9 +2158,26 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
 - **Theme:** follows the phone's `prefers-color-scheme` (`remote/theme.svelte.ts`; the page
   CSP forbids inline scripts), so `themes.css` applies unchanged and the palette is
   re-analysed for the active room.
-- **Layout:** mobile-first single column, 16px gutter (`--remote-gutter`), fixed bottom dock
-  (mini bar `--remote-minibar` + five-tab bar `--remote-tabbar` with an accent pill behind
-  the active tab), safe-area insets respected; feeds render as horizontal shelves, track
+- **Depth** (as §2.19): what you press is a raised key (`.key`), what you choose or slide in is a well (`.well`), and
+  the plate in it is what is chosen. What floats over the page is glass (`.glass` in `remote.css`): the page behind it
+  blurred by 18px with its range narrowed (`--remote-frost`), so a white sleeve cannot wash the text out, a lit edge,
+  and a light that falls on the upper edge (`--spot`). Without blur, and in contrast themes, its fill is opaque.
+- **The bottom** (`dock.ts` has the numbers). A glass pill, 274 × 60, 10px from the bottom, with three icons: Home,
+  Explore, Library. Over it the small player: a 76px cover with a glass bar of the same height coming out of it, 10px
+  from the sides, corners 14px. The cover's colours glow into the bar, less for a bright cover. Its lit upper edge is
+  the progress.
+- **Making room:** as the page scrolls down, the pill sinks and the cover crosses to the right, shrinks to 56px and
+  takes the bar in. It ends as a record (or a sleeve) in a 5px glass rim with the progress as a ring, 26px from the
+  right edge, because the phone takes swipes that start within some 30px of it as Back. Scrolling up, the top and the
+  end of a page bring everything back; half way it settles by itself.
+- **Gestures:** on the cover that stays, right is next, left previous, down brings the tabs back, up or a tap opens the
+  player. The small player swipes sideways the same way. A swipe across a tab's own page changes the tab, and the page
+  beside comes along. Each has a key that does the same.
+- **The player** grows out of the small one over the page and follows the finger (480ms open, 360ms closed), and goes
+  back the same way, by its chevron or by Back. Now Playing and the queue are two sides of it, chosen in a well at its
+  top. Messages move to the top while it is open.
+- **Layout:** mobile-first single column, 16px gutter (`--remote-gutter`), room for the bottom under the last row
+  (`--remote-page-end`), safe-area insets respected; feeds render as horizontal shelves, track
   lists as 60px rows. Long lists load the next page as the end scrolls into view; a tapped
   row, Play, Shuffle and both Add-all buttons first load the rest of the list (the header
   buttons are disabled and "Loading the whole list…" shows meanwhile). Unavailable TIDAL tracks are counted
@@ -2168,8 +2187,7 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   page under its own name (`remote/pages/TidalPage.svelte`); promotions that link out open in the
   phone's browser, and video pages are left out, as on the desktop.
 - **Now Playing fits the screen:** the artwork (or the lyrics in its place) takes what the
-  controls leave above the tab bar, down to 160px, so no control ends up behind the bar on a
-  short phone. The queue is reached from its tab only.
+  controls leave in the player, down to 160px, so all of it fits a short phone.
 - **List filter** (2026-11-18, issue #4): long lists put a pill filter box
   (`remote/components/FilterBox.svelte`: the Search box's look, not sticky, 44px) above the
   list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,
@@ -2181,7 +2199,7 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   lead with **Play next** (`skip-forward`). Matching folds case, accents and punctuation on both
   sides (`lib/searchText.ts`, shared with the desktop's track and artist filters): "ac dc",
   "acdc" and "ac/dc" all find AC/DC, "beyonce" finds Beyoncé.
-- **Queue** (`remote/pages/Queue.svelte`, 2026-11-20): opens scrolled to the playing row (one row
+- **Queue** (`remote/pages/Queue.svelte`, 2026-11-20): scrolls in a box of its own inside the player, and opens scrolled to the playing row (one row
   of context above it), and follows it to the next track only while that row was on screen, as
   the desktop rail does; a listener who scrolled away is left there. The playing row has a
   `--surface-2` wash, a 3px accent bar on its left edge, an accent title and the `disc-3` mark
@@ -2211,15 +2229,16 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   plus the albums grid. No new component and no new token: a track whose drive is away is the normal row
   at 50% opacity with "· Unavailable" after the artist, and Play and Add to queue leave it out.
   The heart is hidden on Local pages (the phone cannot favorite Local items yet).
-- **Motion:** page enter (fly 14px, 260ms), title fade per track, cover settles to 0.9 while
+- **Motion:** page enter (8px up, 240ms), the small player's bar sliding out of its cover at first sight, the record
+  turning once in 12s and running out on pause, title fade per track, cover settles to 0.9 while
   paused, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
-  toast/mini-bar slide. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
+  toast slide. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
   so `prefers-reduced-motion` removes them.
 - **Now-playing badge:** a TIDAL track's accent badge is its tier, with its detail beside it. A local
   file's accent badge is its format line, with no detail beside it (V2-D18).
 - **Casting (T64, T66, §2.16):** while the PC casts, Now Playing shows a device line above the seek bar
   (12% accent wash, 45% accent border, `cast`, "Playing on <device>" in 600, a *Stop* pill) and the
-  mini bar puts "Playing on <device>" in the accent in the artist's place. When the PC lists devices
+  small player puts "Playing on <device>" in the accent in the artist's place. When the PC lists devices
   it may cast to, Now Playing's bottom row has a `cast` button, *Play on*, casting or not: the shared
   bottom sheet with a `speaker` row per device (while casting, the others: picking one moves playback
   there), "Looking…" while the PC browses, then "Available" or "Not found" (disabled, 55%). A cast's

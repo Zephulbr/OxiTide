@@ -145,7 +145,7 @@ gesture code.
 |---|---|
 | Tab pill | 274 × 60, 10 from the bottom |
 | Small player | cover 76 × 76, bar 76 high, corners 14, 10 from the sides |
-| Cover that stays | 56, in a 5 rim (66 in all), 10 from the right and the bottom |
+| Cover that stays | 56, in a 5 rim (66 in all), the rim 10 from the bottom, the cover 26 from the right (tried on the phone, §10) |
 | Search bar | 52 high, 10 over the player; at the bottom 86 are free at its right |
 | Top bar pieces | 52; the right one 98 with Play |
 | Side margin of a page | 16 |
@@ -220,8 +220,8 @@ browser.
 
 - **PC:** without a phone nothing runs, as before. With one, a state costs one more read of the config and the timer.
   Changing tabs asks the PC for less than today, since the pages stay loaded.
-- **Phone:** while a finger moves, only `transform` and `opacity` change. At most two blurred surfaces lie over a
-  scrolling page. The page under the open player is not drawn, and shelves off the screen are skipped
+- **Phone:** while a finger moves, only `transform`, `opacity` and `clip-path` change, except that the small player's
+  glass also changes its size while the bottom makes room. At most two blurred surfaces lie over a scrolling page. The page under the open player is not drawn, and shelves off the screen are skipped
   (`content-visibility`). The record stops when paused, hidden or covered.
 - The owner's phone is the judge of smoothness; headless browsers show no blur. The mock-up scrolled smoothly on it
   with its glass on (owner, version 3).
@@ -240,11 +240,18 @@ browser.
 
 ## 10. Risks
 
-- **Three pages beside each other in a document that scrolls** (RM2-D5, D6, F8) is the least certain part. The plan
-  tries it first. If it is not smooth, each tab scrolls in its own box and the address bar stays.
-- **Android's Back at the edge.** The cover that stays is 10 px from the right edge, its middle 43 px. A swipe to the
-  left has to start in its middle. If Back gets in the way on the phone, the cover moves in a little.
-- **The keyboard** in Firefox, if `interactive-widget` is not there: the bar follows `visualViewport` instead.
+The first three were tried on the owner's phone on 2026-12-31 (`plans/notes/2026-12-31-v2.1-phone-shell-spike.md`).
+
+- **Three pages beside each other in a document that scrolls** (RM2-D5, D6, F8). Settled: smooth, each page at its own
+  place, and the address bar hides.
+- **Android's Back at the edge.** Settled: it takes swipes that start within about 30 px of the edge. The cover was 10
+  px from it and lost three of five; at 26 px it lost none. Another phone may have a wider strip.
+- **The keyboard** in Firefox. Settled: `interactive-widget` works there. Safari does not have it.
+- **Back in Firefox loaded the page again,** once, on the test page, after the player was opened by a swipe. Not seen
+  in Firefox on a PC. Open until the owner tries phase 1.
+- **A swipe in Chromium swallows the next taps.** It starts a scroll of its own after a quick swipe, even where
+  `touch-action` forbids it, and drops every tap until that ends, up to a second later. Settled: there the page refuses
+  the touch once it has taken the finger (`drags.ts`). Firefox does not do it and is spared the cost.
 - **A gesture taken for another.** §5's order is tested, and every gesture has *Undo* or an easy way back.
 - **The sleep timer moves under the desktop's feet.** Its behaviour there must not change; its tests move with it.
 - **Glass and `release/2.x` move too.** Shared files are few: `tokens.css`, `DESIGN.md`, `events.rs`, `rpc.rs`.
