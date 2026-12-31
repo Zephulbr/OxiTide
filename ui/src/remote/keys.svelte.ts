@@ -26,6 +26,8 @@ export interface PageKeys {
   /// What stands where Shuffle is otherwise.
   readonly second?: { label: string; icon: "radio"; run: () => void } | null;
   readonly sort?: { label: string; run: () => void } | null;
+  /// Leaves only the hearted ones of the list, or shows all again.
+  readonly hearted?: { label: string; on: boolean; toggle: () => void } | null;
   readonly find?: Findable | null;
 }
 
@@ -59,5 +61,6 @@ export class Keys {
 
 /// How many of them are round, and whether there is any at all.
 export function roundKeys(keys: PageKeys): number {
-  return (keys.menu?.length ? 1 : 0) + (keys.list ? 2 : 0) + (keys.sort ? 1 : 0) + (keys.find?.long ? 1 : 0);
+  const one = (there: unknown) => (there ? 1 : 0);
+  return one(keys.menu?.length) + 2 * one(keys.list) + one(keys.sort) + one(keys.hearted) + one(keys.find?.long);
 }

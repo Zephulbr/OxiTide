@@ -1,6 +1,6 @@
 import type { AlbumQuery } from "../lib/api";
 import type { RemoteApi } from "./api";
-import { albumTile, artistTile, collectionTile, type Tile } from "./convert";
+import { albumTile, artistTile, collectionTile, oxitideTile, type Tile } from "./convert";
 import { keep, readKept } from "./kept";
 import type { Source, Sources } from "./sources.svelte";
 
@@ -11,7 +11,7 @@ export type Sort = "recent" | "name" | "artist";
 
 export const SHELVES: Record<Source, readonly Shelf[]> = {
   tidal: ["playlists", "albums", "artists"],
-  local: ["albums", "artists"],
+  local: ["playlists", "albums", "artists"],
 };
 export const SORTS: Record<Shelf, readonly Sort[]> = {
   playlists: ["recent", "name"],
@@ -87,13 +87,23 @@ export class LibraryChoice {
   }
 }
 
+/// OxiTide's own playlists (RM2-D26), the one that changed last first.
+export async function ownPlaylists(api: Pick<RemoteApi, "oxitidePlaylists">): Promise<Tile[]> {
+  const own = await api.oxitidePlaylists();
+  return [...own].sort((a, b) => b.updated_at - a.updated_at).map(oxitideTile);
+}
+
 export async function tidalShelf(
-  api: Pick<RemoteApi, "getCollectionItems" | "getFavoriteAlbums" | "getFavoriteArtists">,
+  api: Pick<RemoteApi, "getCollectionItems" | "getFavoriteAlbums" | "getFavoriteArtists" | "oxitidePlaylists">,
   shelf: Shelf,
 ): Promise<Dated[]> {
   switch (shelf) {
-    case "playlists":
-      return (await api.getCollectionItems("root")).map(collectionTile);
+    case "playlists": {
+      // OxiTide's hold songs from both sides, so they are on both. Here they come first, as on the PC, and a PC that
+      // cannot read them still has TIDAL's.
+      const [own, tidal] = await Promise.all([ownPlaylists(api).catch(() => []), api.getCollectionItems("root")]);
+      return [...own, ...tidal.map(collectionTile)];
+    }
     case "albums":
       return (await api.getFavoriteAlbums()).map((album) => ({ ...albumTile(album), added: album.dateAdded ?? undefined }));
     case "artists":

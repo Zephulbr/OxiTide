@@ -6,9 +6,10 @@
   import { useRemote } from "../context";
   import { localAlbumTile, localArtistTile } from "../convert";
   import { remoteI18n, t, type RemoteKey } from "../i18n.svelte";
-  import { LibraryChoice, SHELVES, SORTS, tidalShelf, type Dated, type Shelf, type Sort } from "../library.svelte";
+  import { LibraryChoice, ownPlaylists, SHELVES, SORTS, tidalShelf, type Dated, type Shelf, type Sort } from "../library.svelte";
   import { hrefFor, type RemoteRoute } from "../routes";
   import type { Source } from "../sources.svelte";
+  import { tidalId } from "../../lib/refs";
   import { TileList } from "../tileList.svelte";
   import { onMount, untrack } from "svelte";
 
@@ -39,8 +40,10 @@
     artists: "filter.artists",
   } as const satisfies Record<Shelf, RemoteKey>;
 
-  /* ---- TIDAL's shelves come whole, so the phone can look in them; the PC's come page by page ---- */
+  /* ---- TIDAL's shelves and OxiTide's playlists come whole, so the phone can look in them; the PC's files come page
+     by page ---- */
 
+  const comesWhole = $derived(choice.source === "tidal" || choice.shelf === "playlists");
   let whole = $state.raw<Dated[] | null>(null);
   const list = new TileList(
     () => (whole ? choice.sorted(whole, remoteI18n.locale) : []),
@@ -64,7 +67,7 @@
         return { label: t("library.sort"), run: pickSort };
       },
       get find() {
-        return choice.source === "tidal" ? list : null;
+        return comesWhole ? list : null;
       },
     }),
   );
@@ -77,7 +80,7 @@
     void api.getHistoryPage(0, 1).then((page) => (plays = page.total)).catch(() => {});
   });
   $effect(() => {
-    if (choice.source === "tidal") untrack(() => void actions.ensureFavorites());
+    if (choice.source === "tidal") untrack(() => void actions.hearts.ensure());
     else {
       const page = { offset: 0, limit: 1 };
       void api.libraryTracks({ sort: "title", direction: "ascending", page }).then((it) => (files = it.total)).catch(() => {});
@@ -92,7 +95,7 @@
   }
   const ways = $derived.by<Way[]>(() => {
     const tidal = choice.source === "tidal";
-    const hearted = actions.favTracks.size;
+    const hearted = [...actions.hearts.tracks].filter((ref) => tidalId(ref) !== null).length;
     return [
       tidal
         ? {
@@ -127,7 +130,6 @@
       title: t("library.sort"),
       items: SORTS[choice.shelf].map((sort) => ({
         label: t(SORT_NAMES[sort]),
-        icon: "check",
         chosen: sort === choice.sort,
         run: () => choice.sortBy(sort),
       })),
@@ -158,12 +160,16 @@
     {/each}
   </div>
 
-  {#if choice.source === "tidal"}
-    {@const { shelf } = choice}
-    <Loader load={() => tidalShelf(api, shelf)} key={shelf} bind:value={whole}>
+  {#if comesWhole}
+    {@const { shelf, source } = choice}
+    <Loader
+      load={() => (source === "tidal" ? tidalShelf(api, shelf) : ownPlaylists(api))}
+      key={[source, shelf, shelf === "playlists" && actions.playlistsRev].join()}
+      bind:value={whole}
+    >
       {#snippet children(tiles)}
         {#if tiles.length === 0}
-          <p class="muted">{t(EMPTY[shelf])}</p>
+          <p class="muted">{t(source === "tidal" ? EMPTY[shelf] : "library.noOxitide")}</p>
         {:else}
           <TileGrid {list} />
         {/if}

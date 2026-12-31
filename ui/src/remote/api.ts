@@ -11,6 +11,8 @@ import type {
   ArtistDiscography,
   CollectionEntry,
   FavoriteIds,
+  FavoriteRefs,
+  FavoriteTarget,
   HistoryPage,
   LocalMixPage,
   LocalMixShelf,
@@ -18,6 +20,8 @@ import type {
   LyricsDto,
   Mix,
   MixDetail,
+  OxitidePlaylist,
+  OxitidePlaylistDetail,
   Page,
   PageSection,
   PageTrackInput,
@@ -25,18 +29,20 @@ import type {
   Playlist,
   QueueItem,
   RemoteCastDevice,
+  RemoteOutput,
   RemoteQueuePage,
   RemoteState,
   RepeatMode,
   SearchHits,
   SearchResults,
+  SleepTimerDto,
   SourceInfo,
   Track,
   TrackPage,
   TrackQuery,
   TrackSummary,
 } from "../lib/api";
-import type { AlbumRef, ArtRef, ArtistRef, TrackRef } from "../lib/refs";
+import type { AlbumRef, ArtRef, ArtistRef, PlaylistRef, TrackRef } from "../lib/refs";
 import type { Call } from "./rpc";
 
 /// Typed wrappers over the remote allowlist (`remote/rpc.rs`). Params are
@@ -53,6 +59,14 @@ export function remoteApi(call: Call) {
     setRepeat: (mode: RepeatMode) => call<void>("set_repeat", { mode }),
     fadeAndPause: (durationMs: number) => call<void>("fade_and_pause", { durationMs }),
     retry: () => call<void>("retry"),
+    /// The PC's one sleep timer: minutes, the end of the track, or neither to turn it off. `RemoteState.sleep` says
+    /// what it does.
+    setSleepTimer: (request: { minutes?: number; endOfTrack?: boolean }) =>
+      call<SleepTimerDto>("set_sleep_timer", request),
+    /// What the PC can play on, the one in use included (RM2-D27).
+    outputs: () => call<RemoteOutput[]>("remote_outputs"),
+    /// Refused as `louder` when it would play louder than now and `fullVolume` does not say that this was asked.
+    setOutput: (id: string, fullVolume: boolean) => call<void>("remote_set_output", { id, fullVolume }),
     /// TIDAL Connect (TC-D12). The devices the PC has cast to, after a browse of at most
     /// 5 s that marks each found or not; empty with "Show Connect devices" off.
     castDevices: () => call<RemoteCastDevice[]>("remote_cast_devices"),
@@ -87,7 +101,12 @@ export function remoteApi(call: Call) {
     queuePlayNext: (items: QueueItem[]) => call<void>("queue_play_next", { items }),
     queueRemove: (index: number) => call<void>("queue_remove", { index }),
     queueReorder: (from: number, to: number) => call<void>("queue_reorder", { from, to }),
-    queueClear: () => call<void>("queue_clear"),
+    /// Puts rows back where they were (*Undo*).
+    queueInsert: (index: number, items: QueueItem[]) => call<void>("queue_insert", { index, items }),
+    /// Only what comes after the track that plays.
+    queueClearNext: () => call<void>("queue_clear_next"),
+    /// Makes one of OxiTide's playlists of the whole queue.
+    saveQueue: (name: string) => call<OxitidePlaylist>("remote_save_queue", { name }),
     queueJump: (index: number) => call<void>("queue_jump", { index }),
     getQueuePage: (offset: number, limit: number) =>
       call<RemoteQueuePage>("get_queue_page", { offset, limit }),
@@ -135,6 +154,16 @@ export function remoteApi(call: Call) {
       call<void>("set_favorite_album", { albumId, favorite }),
     setFavoriteArtist: (artistId: number, favorite: boolean) =>
       call<void>("set_favorite_artist", { artistId, favorite }),
+    /// The hearts of a source that keeps its own (Local); TIDAL's have the calls above.
+    getFavoriteRefs: (source: string) => call<FavoriteRefs>("get_favorite_refs", { source }),
+    setFavorite: (item: FavoriteTarget, favorite: boolean) => call<void>("set_favorite", { item, favorite }),
+    /// Songs by ref, in the order asked for; null where the PC knows none.
+    getTrackSummaries: (refs: TrackRef[]) => call<(TrackSummary | null)[]>("get_track_summaries", { refs }),
+    /// OxiTide's own playlists (V2-D21), which hold songs from anywhere.
+    oxitidePlaylists: () => call<OxitidePlaylist[]>("oxitide_playlists"),
+    oxitidePlaylist: (id: PlaylistRef, page: Page) => call<OxitidePlaylistDetail>("oxitide_playlist", { id, page }),
+    oxitidePlaylistAdd: (id: PlaylistRef, items: QueueItem[]) =>
+      call<OxitidePlaylist>("oxitide_playlist_add", { id, items, position: null }),
     addPlaylistTracks: (id: string, trackIds: number[]) =>
       call<number[]>("add_playlist_tracks", { id, trackIds, allowDuplicates: false }),
   };

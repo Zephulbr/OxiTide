@@ -17,7 +17,8 @@
   const { keys, actions } = useRemote();
   const { nav, shell } = useFrame();
 
-  /// A key, the glass round them, and the least a search has to have to be of use.
+  /// A key (less where five of them would not fit), the glass round them, and the least a search has to have to be of
+  /// use.
   const KEY_PX = 46;
   const PAD_PX = 3;
   const BOX_PX = 128;
@@ -94,7 +95,8 @@
     const here = at === null ? 1 : Math.max(0, 1 - Math.abs(shell.tab.at - at));
     const there = shell.keys.at * here * (1 - smooth(0, 0.35, shell.player.at));
     const place = (content: number, wide: number) => keysAt(width || 360, shell.away.at, shell.empty, content, wide);
-    const free = (wide: number) => wide - 2 * PAD_PX - round * KEY_PX;
+    const key = Math.min(KEY_PX, (place(0, 1).width - 2 * PAD_PX) / Math.max(1, round));
+    const free = (wide: number) => wide - 2 * PAD_PX - round * key;
     const sources = (all: number) => (it?.source ? clamp(all, SOURCES_PX.least, SOURCES_PX.most) : 0);
     const lead = sources(free(place(0, 1).width));
     const box = place(size.at + lead, open.at);
@@ -106,10 +108,11 @@
     // Where the box would have too little beside the cover, the first key goes out at the left. The box has the search
     // key's place too.
     const least = free(keysAt(width || 360, 1, shell.empty, 0, 1).width);
-    const tight = least - sources(least) + KEY_PX < BOX_PX;
+    const tight = least - sources(least) + key < BOX_PX;
     const short = tight ? smooth(0.1, 0.75, shell.away.at) * open.at : 0;
     strip.style.setProperty("--lead", `${lead.toFixed(1)}px`);
-    strip.style.marginLeft = `${(-short * (lead || KEY_PX)).toFixed(1)}px`;
+    root.style.setProperty("--key", `${key.toFixed(1)}px`);
+    strip.style.marginLeft = `${(-short * (lead || key)).toFixed(1)}px`;
     strip.classList.toggle("short", short > 0.5);
   };
   /// How far the search is open, and how wide the round keys are together.
@@ -197,6 +200,18 @@
             <Icon name="arrow-up-down" size={20} />
           </button>
         {/if}
+        {#if it.hearted}
+          <button
+            class="icon-btn fill"
+            class:on={it.hearted.on}
+            aria-pressed={it.hearted.on}
+            aria-label={it.hearted.label}
+            title={it.hearted.label}
+            onclick={it.hearted.toggle}
+          >
+            <Icon name="heart" size={20} />
+          </button>
+        {/if}
       </div>
       {#if find}
         <form class="field" class:searching role="search" onsubmit={submit}>
@@ -270,17 +285,20 @@
   }
   .bar .icon-btn {
     flex: none;
-    width: 46px;
+    width: var(--key, 46px);
     height: 46px;
     color: var(--text);
+  }
+  .bar .icon-btn.on {
+    color: var(--accent);
   }
   .bar .icon-btn:focus-visible {
     border-radius: 50%;
     outline-offset: -3px;
   }
-  .play {
-    width: 42px;
-    height: 42px;
+  .bar .play {
+    width: calc(var(--key, 46px) - 4px);
+    height: calc(var(--key, 46px) - 4px);
     margin: 0 2px;
     position: relative;
   }
@@ -314,7 +332,7 @@
   }
   .field {
     flex: 1;
-    min-width: 46px;
+    min-width: var(--key, 46px);
     height: 100%;
     display: flex;
     align-items: center;

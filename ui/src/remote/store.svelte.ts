@@ -47,6 +47,8 @@ export class RemoteStore {
   private timer: unknown = null;
   private attempts = 0;
   private anchor = { positionMs: 0, at: 0 };
+  /// When the PC last said how long the sleep timer has left.
+  private sleepSaidAt = 0;
   private loading = new Set<number>();
   private stopped = false;
   /// What the PC said last. `state` is ahead of it while a skip is expected.
@@ -193,6 +195,7 @@ export class RemoteStore {
     else if (!this.session) this.session = t("session.signIn");
     if (next.playing) this.playbackError = "";
     this.told = next;
+    this.sleepSaidAt = this.deps.now();
     // States sent before the PC took the skip still name the track before it.
     const waiting = !snapshot && this.expected !== null && next.currentIndex !== this.expected.index;
     if (waiting && next.queueRev === this.expected?.rev) this.present(this.ahead(next));
@@ -299,6 +302,12 @@ export class RemoteStore {
     if (!state.playing || state.buffering) return state.positionMs;
     const position = this.anchor.positionMs + Math.max(0, nowMs - this.anchor.at);
     return state.durationMs > 0 ? Math.min(state.durationMs, position) : position;
+  }
+
+  /// What the sleep timer has left, or null without a time.
+  sleepLeftAt(nowMs = this.deps.now()): number | null {
+    const left = this.state?.sleep?.leftMs ?? null;
+    return left === null ? null : Math.max(0, left - Math.max(0, nowMs - this.sleepSaidAt));
   }
 
   queueItem(index: number): QueueItem | undefined {

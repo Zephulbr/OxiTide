@@ -1,29 +1,39 @@
-import { SvelteSet } from "svelte/reactivity";
-import type { FavoriteChange, Playlist, RemoteCastDevice } from "../lib/api";
-import { tidalDtoRef, tidalId, type Ref, type TrackRef } from "../lib/refs";
+import type { FavoriteTarget, QueueItem } from "../lib/api";
+import type { IconName } from "../lib/components/Icon.svelte";
+import { tidalId, type TrackRef } from "../lib/refs";
+import { AddTo } from "./addTo.svelte";
 import type { RemoteApi } from "./api";
-import { castFailure } from "./castText";
 import { fromTrack, toPageInput, toQueueItem, type RowTrack } from "./convert";
-import { hrefFor, type RemoteRoute } from "./routes";
-import { t } from "./i18n.svelte";
+import { Hearts } from "./hearts.svelte";
+import { hrefFor, oxitideRoute, type RemoteRoute } from "./routes";
+import { remoteI18n, t } from "./i18n.svelte";
+import type { Sources } from "./sources.svelte";
 
 export interface SheetItem {
   label: string;
-  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x" | "speaker" | "settings" | "check";
+  /// Without one the words begin at the edge; null leaves its place empty.
+  icon?: IconName | null;
   /// A second, muted line.
   detail?: string;
   disabled?: boolean;
-  /// One of several, and whether it is the one in use.
+  /// One of several, and whether it is the one in use: that one has a check at its end.
   chosen?: boolean;
+  /// The heading over it, for the first of a group.
+  group?: string;
   run: () => void | Promise<void>;
 }
 
+/// What it shows may be getters: then it is always what holds now.
 export interface Sheet {
   title: string;
-  subtitle?: string;
-  items: SheetItem[];
+  readonly subtitle?: string;
+  /// A few sentences under the title.
+  text?: string;
+  readonly items: SheetItem[];
   /// *Remote settings*: what this phone keeps for itself, instead of a list to choose from.
   settings?: boolean;
+  /// Asks for a name, with `value` to begin with.
+  name?: { label: string; value: string; max: number; run: (name: string) => void | Promise<void> };
 }
 
 /// What a message offers to do about it.
@@ -33,32 +43,32 @@ export interface ToastKey {
 }
 
 const MAX_TRACKS = 5000;
+/// The PC's own bound (`NAME_MAX_CHARS`).
+const PLAYLIST_NAME_MAX = 200;
 
-/// Shared row actions for every page: play, queue, favorites, playlists,
-/// the per-row sheet, and the toast line. Favorites are keyed by ref; the
-/// TIDAL-only writes convert with `tidalId`.
+/// Shared row actions for every page: play, queue, hearts, playlists,
+/// the per-row sheet, and the toast line.
 export class RemoteActions {
   toast = $state("");
   toastKey = $state.raw<ToastKey | null>(null);
-  sheet = $state<Sheet | null>(null);
-  readonly favTracks = new SvelteSet<Ref>();
-  readonly favAlbums = new SvelteSet<Ref>();
-  readonly favArtists = new SvelteSet<Ref>();
-  /// The known devices from the last *Play on* (their names show while the PC looks
-  /// again). Whether *Play on* is offered at all is `RemoteState.castAvailable`, which
-  /// needs no browse (TC-D8: the PC browses only while the sheet asks).
-  castDevices = $state<RemoteCastDevice[]>([]);
-  private castCheck: Promise<RemoteCastDevice[]> | null = null;
-  private favoritesLoaded = false;
+  sheet = $state.raw<Sheet | null>(null);
+  readonly hearts: Hearts;
+  private readonly addTo = new AddTo(this);
+  /// One of OxiTide's own playlists was made here, or got more songs: a list of them is read again.
+  playlistsRev = $state(0);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
-  private playlists: Playlist[] | null = null;
   /// Opens an address of this page, and goes back one page. The shell puts its own in their place.
   go = (href: string) => {
     location.hash = href.slice(1);
   };
   back = () => history.back();
 
-  constructor(readonly api: RemoteApi) {}
+  constructor(
+    readonly api: RemoteApi,
+    readonly sources: Pick<Sources, "tidal" | "local"> = { tidal: true, local: true },
+  ) {
+    this.hearts = new Hearts(api, sources);
+  }
 
   notify(text: string, key: ToastKey | null = null) {
     this.toast = text;
@@ -79,59 +89,13 @@ export class RemoteActions {
     this.notify(error instanceof Error ? error.message : String(error));
   }
 
-  async ensureFavorites() {
-    if (this.favoritesLoaded) return;
-    this.favoritesLoaded = true;
+  async heart(target: FavoriteTarget) {
     try {
-      const ids = await this.api.getFavoriteIds();
-      ids.tracks.forEach((id) => this.favTracks.add(tidalDtoRef(id)));
-      ids.albums.forEach((id) => this.favAlbums.add(tidalDtoRef(id)));
-      ids.artists.forEach((id) => this.favArtists.add(tidalDtoRef(id)));
-    } catch {
-      this.favoritesLoaded = false;
-    }
-  }
-
-  private async toggle(
-    set: SvelteSet<Ref>,
-    ref: Ref,
-    write: (id: number, fav: boolean) => Promise<void>,
-  ) {
-    const id = tidalId(ref);
-    if (id === null) {
-      this.notify(t("toast.cantFavorite"));
-      return;
-    }
-    const favorite = !set.has(ref);
-    if (favorite) set.add(ref);
-    else set.delete(ref);
-    try {
-      await write(id, favorite);
+      const favorite = await this.hearts.toggle(target);
       this.notify(favorite ? t("toast.addedToCollection") : t("toast.removedFromCollection"));
     } catch (e) {
-      if (favorite) set.delete(ref);
-      else set.add(ref);
       this.fail(e);
     }
-  }
-
-  /// Apply a heart changed elsewhere (the PC, another phone, or our own echo).
-  applyFavorite({ kind, id, favorite }: FavoriteChange) {
-    const set = kind === "album" ? this.favAlbums : kind === "artist" ? this.favArtists : this.favTracks;
-    if (favorite) set.add(id);
-    else set.delete(id);
-  }
-
-  toggleTrack(ref: TrackRef) {
-    return this.toggle(this.favTracks, ref, (id, f) => this.api.setFavoriteTrack(id, f));
-  }
-
-  toggleAlbum(ref: Ref) {
-    return this.toggle(this.favAlbums, ref, (id, f) => this.api.setFavoriteAlbum(id, f));
-  }
-
-  toggleArtist(ref: Ref) {
-    return this.toggle(this.favArtists, ref, (id, f) => this.api.setFavoriteArtist(id, f));
   }
 
   /// The PC takes at most `MAX_TRACKS` per call. A start past them moves the
@@ -141,9 +105,10 @@ export class RemoteActions {
     const from = start < MAX_TRACKS ? 0 : Math.min(start, rows.length - MAX_TRACKS);
     const window = rows.slice(from, from + MAX_TRACKS);
     start -= from;
-    // Another source's rows (a Local list) have no TIDAL payload: they go to the PC as
-    // queue items, by ref, and the PC's own content filters apply there.
-    if (window.some((row) => row.input === undefined && tidalId(row.trackId) === null)) {
+    // Another source's rows (a Local list) have no TIDAL payload, and one of OxiTide's playlists says which of its
+    // rows can play: they go to the PC as queue items, by ref, and the PC's own content filters apply there.
+    const byRef = (row: RowTrack) => row.available !== undefined || (!row.input && tidalId(row.trackId) === null);
+    if (window.some(byRef)) {
       await this.playByRef(window, start, shuffle);
       return;
     }
@@ -231,6 +196,76 @@ export class RemoteActions {
     }
   }
 
+  /// Takes row `index` out of the queue. *Undo* puts it back into its slot, as it was.
+  async takeOut(index: number, item: QueueItem) {
+    try {
+      await this.api.queueRemove(index);
+      this.notify(t("toast.takenBack"), { label: t("common.undo"), run: () => this.putBack(index, item) });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  private async putBack(index: number, item: QueueItem) {
+    try {
+      await this.api.queueInsert(index, [item]);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /// What can be done with the whole queue. `more`: something comes after what plays.
+  openQueue(more: boolean) {
+    this.sheet = {
+      title: t("tab.queue"),
+      items: [
+        { label: t("queue.save"), icon: "save", run: () => this.nameQueue() },
+        { label: t("queue.clearNext"), icon: "trash-2", disabled: !more, run: () => this.confirmClear() },
+      ],
+    };
+  }
+
+  /// What plays goes on (RM2-D29).
+  private confirmClear() {
+    this.sheet = {
+      title: t("queue.clearNextTitle"),
+      text: t("queue.clearNextText"),
+      items: [
+        {
+          label: t("queue.clearNext"),
+          icon: "trash-2",
+          run: () => this.api.queueClearNext().catch((e) => this.fail(e)),
+        },
+      ],
+    };
+  }
+
+  private nameQueue() {
+    const today = new Intl.DateTimeFormat(remoteI18n.locale, { day: "numeric", month: "short" }).format(new Date());
+    this.sheet = {
+      title: t("queue.saveTitle"),
+      items: [],
+      name: {
+        label: t("queue.nameLabel"),
+        value: t("queue.saveName", { date: today }),
+        max: PLAYLIST_NAME_MAX,
+        run: (name) => this.saveQueue(name),
+      },
+    };
+  }
+
+  private async saveQueue(name: string) {
+    try {
+      const made = await this.api.saveQueue(name);
+      this.playlistsRev += 1;
+      const route = oxitideRoute(made.id);
+      const open = route && { label: t("common.open"), run: () => this.go(hrefFor(route)) };
+      this.notify(t("toast.savedQueue", { playlist: made.name }), open);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
   async radio(row: RowTrack) {
     const id = tidalId(row.trackId);
     if (id === null) return;
@@ -243,25 +278,28 @@ export class RemoteActions {
   }
 
   /// The per-row menu (spec §6.5): play next, queue, playlist, favorite, go
-  /// to. The TIDAL-only entries are left out for another source's row. The player's own (`playing`) also has
-  /// *Remote settings* (RM2-D17).
+  /// to. The radio is left out for another source's row, and a file whose drive is away cannot play; the rest works
+  /// for it. The player's own (`playing`) also has *Remote settings* (RM2-D17).
   openTrack(row: RowTrack, playing = false) {
-    void this.ensureFavorites();
-    const tidal = tidalId(row.trackId);
+    void this.hearts.ensure();
+    const away = row.available === false;
+    const target: FavoriteTarget = { kind: "track", ref: row.trackId };
+    const { hearts } = this;
     const items: SheetItem[] = [
-      { label: t("menu.playNext"), icon: "skip-forward", run: () => this.playNext([row]) },
-      { label: t("menu.addToQueue"), icon: "list-plus", run: () => this.enqueue([row]) },
-    ];
-    if (tidal !== null) {
-      items.push(
-        { label: t("menu.addToPlaylist"), icon: "plus", run: () => this.pickPlaylist([row]) },
-        {
-          label: this.favTracks.has(row.trackId) ? t("np.unfavorite") : t("np.favorite"),
-          icon: "heart",
-          run: () => this.toggleTrack(row.trackId),
+      { label: t("menu.playNext"), icon: "skip-forward", disabled: away, run: () => this.playNext([row]) },
+      { label: t("menu.addToQueue"), icon: "list-plus", disabled: away, run: () => this.enqueue([row]) },
+      { label: t("menu.addToPlaylist"), icon: "plus", run: () => this.pickPlaylist([row]) },
+      {
+        // They may still be on their way.
+        get label() {
+          return hearts.tracks.has(row.trackId) ? t("np.unfavorite") : t("np.favorite");
         },
-        { label: t("menu.trackRadio"), icon: "radio", run: () => this.radio(row) },
-      );
+        icon: "heart",
+        run: () => this.heart(target),
+      },
+    ];
+    if (tidalId(row.trackId) !== null) {
+      items.push({ label: t("menu.trackRadio"), icon: "radio", run: () => this.radio(row) });
     }
     const albumRoute: RemoteRoute | null =
       row.albumRoute ?? (row.albumId !== null ? { name: "album", id: row.albumId } : null);
@@ -283,124 +321,13 @@ export class RemoteActions {
     this.sheet = { title: t("settings.title"), items: [], settings: true };
   }
 
-  /// Owned playlists, then "add" (duplicates skipped by the PC). One call
-  /// carries at most `MAX_TRACKS` ids (the PC refuses more).
-  async pickPlaylist(all: RowTrack[]) {
-    const rows = all.slice(0, MAX_TRACKS);
-    const trackIds: number[] = [];
-    for (const row of rows) {
-      const id = tidalId(row.trackId);
-      if (id !== null) trackIds.push(id);
-    }
-    if (trackIds.length === 0) {
-      this.notify(t("toast.tidalOnlyPlaylist"));
-      return;
-    }
-    try {
-      this.playlists ??= (await this.api.getUserPlaylists()).filter((p) => p.owned);
-    } catch (e) {
-      this.fail(e);
-      return;
-    }
-    if (this.playlists.length === 0) {
-      this.notify(t("toast.noPlaylists"));
-      return;
-    }
-    this.sheet = {
-      title: t("menu.addToPlaylistTitle"),
-      subtitle: rows.length === 1 ? rows[0].title : t("common.trackCount", { count: rows.length }),
-      items: this.playlists.map((playlist) => ({
-        label: playlist.title,
-        icon: "plus",
-        run: async () => {
-          try {
-            await this.api.addPlaylistTracks(playlist.uuid, trackIds);
-            this.notify(t("toast.addedTo", { playlist: playlist.title }));
-          } catch (e) {
-            this.fail(e);
-          }
-        },
-      })),
-    };
+  /// One call carries at most `MAX_TRACKS` songs (the PC refuses more).
+  pickPlaylist(rows: RowTrack[]) {
+    return this.addTo.open(rows.slice(0, MAX_TRACKS));
   }
 
-  async runSheet(item: SheetItem) {
+  async runSheet(item: Pick<SheetItem, "run">) {
     this.sheet = null;
     await item.run();
-  }
-
-  /// Asks the PC for the known devices (it browses for them for up to 5 s), joining a
-  /// question already out.
-  checkCast(): Promise<RemoteCastDevice[]> {
-    if (this.castCheck) return this.castCheck;
-    this.castCheck = (async () => {
-      try {
-        this.castDevices = await this.api.castDevices();
-      } catch {
-        // Refused (devices turned off since), or a PC without casting.
-        this.castDevices = [];
-      } finally {
-        this.castCheck = null;
-      }
-      return this.castDevices;
-    })();
-    return this.castCheck;
-  }
-
-  /// *Play on* (TC-D12): the known devices, "Looking…" while the PC browses for them, then
-  /// each found or not. While casting (`playing`: the device's name, as `castDevice`) the
-  /// others: picking one moves playback there (T66).
-  async playOn(playing: string | null = null) {
-    const sheet = (items: SheetItem[]): Sheet => ({ title: t("cast.playOn"), subtitle: "TIDAL Connect", items });
-    const others = (devices: RemoteCastDevice[]) => devices.filter((device) => device.name !== playing);
-    const known = others(this.castDevices);
-    const looking = sheet(
-      known.length > 0
-        ? known.map((device) => ({
-            label: device.name,
-            icon: "speaker",
-            detail: t("cast.looking"),
-            disabled: true,
-            run: () => {},
-          }))
-        : [{ label: t("cast.looking"), icon: "speaker", disabled: true, run: () => {} }],
-    );
-    this.sheet = looking;
-    // `this.sheet` is a proxy of `looking`; the proxy is what tells whether it still shows.
-    const shown = this.sheet;
-    const all = await this.checkCast();
-    if (this.sheet !== shown) return;
-    const devices = others(all);
-    if (devices.length === 0) {
-      this.sheet = null;
-      this.notify(t(all.length > 0 ? "cast.noOther" : "cast.none"));
-      return;
-    }
-    this.sheet = sheet(
-      devices.map((device) => ({
-        label: device.name,
-        icon: "speaker",
-        detail: t(device.found ? "cast.found" : "cast.notFound"),
-        disabled: !device.found,
-        run: () => this.castTo(device),
-      })),
-    );
-  }
-
-  async castTo(device: Pick<RemoteCastDevice, "id" | "name">) {
-    this.notify(t("cast.connecting", { device: device.name }));
-    try {
-      await this.api.castTo(device.id);
-    } catch (e) {
-      this.notify(castFailure(e, device.name));
-    }
-  }
-
-  async stopCast() {
-    try {
-      await this.api.stopCast();
-    } catch {
-      this.notify(t("cast.stopFailed"));
-    }
   }
 }

@@ -16,7 +16,7 @@
   const { api, actions } = remote;
 
   async function load() {
-    void actions.ensureFavorites();
+    void actions.hearts.ensure();
     const [album, tracks] = await Promise.all([api.getAlbum(id), api.getAlbumTracks(id)]);
     return { album, rows: tracks.map(fromTrack) };
   }
@@ -48,8 +48,8 @@
     more={artist
       ? [{ label: t("menu.goToArtist"), icon: "music", run: () => actions.go(hrefFor({ name: "artist", id: artist.id })) }]
       : []}
-    favorite={actions.favAlbums.has(tidalDtoRef(id))}
-    onfavorite={() => actions.toggleAlbum(tidalDtoRef(id))}
+    favorite={actions.hearts.albums.has(tidalDtoRef(id))}
+    onfavorite={() => actions.heart({ kind: "album", ref: tidalDtoRef(id) })}
   >
     {#snippet by()}
       {#each album?.artists ?? [] as artist, i (artist.id)}

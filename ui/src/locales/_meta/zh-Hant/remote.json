@@ -54,6 +54,16 @@
     "source": "a8283ade",
     "draft": "2abdcba8"
   },
+  "common.save": {
+    "status": "machine",
+    "source": "1509f561",
+    "draft": "dba44ed3"
+  },
+  "common.open": {
+    "status": "machine",
+    "source": "ed077f3d",
+    "draft": "f290f916"
+  },
   "tab.home": {
     "status": "machine",
     "source": "3a786953",
@@ -209,6 +219,16 @@
     "source": "d303c42f",
     "draft": "be2bc4b3"
   },
+  "toast.addedSome": {
+    "status": "machine",
+    "source": "356dbc7b",
+    "draft": "f65e0de0"
+  },
+  "toast.savedQueue": {
+    "status": "machine",
+    "source": "23b22138",
+    "draft": "4d851fad"
+  },
   "toast.cantPlayList": {
     "status": "machine",
     "source": "66b8e281",
@@ -218,16 +238,6 @@
     "status": "machine",
     "source": "f6cb17c5",
     "draft": "cf9182a4"
-  },
-  "toast.cantFavorite": {
-    "status": "machine",
-    "source": "2fe82d7b",
-    "draft": "0bba9226"
-  },
-  "toast.tidalOnlyPlaylist": {
-    "status": "machine",
-    "source": "051a0a08",
-    "draft": "36d580da"
   },
   "toast.playsNext": {
     "status": "machine",
@@ -263,6 +273,16 @@
     "status": "machine",
     "source": "5d020094",
     "draft": "3ceca622"
+  },
+  "picker.oxitide": {
+    "status": "machine",
+    "source": "714d7409",
+    "draft": "70a6e4e8"
+  },
+  "picker.tidal": {
+    "status": "machine",
+    "source": "7a2a7ec6",
+    "draft": "aa956124"
   },
   "menu.trackRadio": {
     "status": "machine",
@@ -399,11 +419,6 @@
     "source": "efa35716",
     "draft": "7e57c29b"
   },
-  "np.fadePause": {
-    "status": "machine",
-    "source": "2b72d6a1",
-    "draft": "f69a411c"
-  },
   "np.lyrics": {
     "status": "machine",
     "source": "e73a4aa7",
@@ -514,21 +529,6 @@
     "source": "4bad483c",
     "draft": "d63ddc94"
   },
-  "queue.clearTitle": {
-    "status": "machine",
-    "source": "f250896f",
-    "draft": "46397bba"
-  },
-  "queue.clearSubtitle": {
-    "status": "machine",
-    "source": "e20380ba",
-    "draft": "fecd2bd4"
-  },
-  "queue.clear": {
-    "status": "machine",
-    "source": "fd1d3b4b",
-    "draft": "2844f064"
-  },
   "queue.showCurrent": {
     "status": "machine",
     "source": "88ecf88a",
@@ -558,6 +558,46 @@
     "status": "machine",
     "source": "c8677fd2",
     "draft": "f24f7e5e"
+  },
+  "queue.more": {
+    "status": "machine",
+    "source": "5ed8ea93",
+    "draft": "f8b2a34c"
+  },
+  "queue.save": {
+    "status": "machine",
+    "source": "acb143ae",
+    "draft": "9d39a2c8"
+  },
+  "queue.saveTitle": {
+    "status": "machine",
+    "source": "93cb68d8",
+    "draft": "6269c34b"
+  },
+  "queue.nameLabel": {
+    "status": "machine",
+    "source": "159728ef",
+    "draft": "5065ace5"
+  },
+  "queue.saveName": {
+    "status": "machine",
+    "source": "5bc43ba2",
+    "draft": "59e5b47e"
+  },
+  "queue.clearNext": {
+    "status": "machine",
+    "source": "16882999",
+    "draft": "ddbd9c28"
+  },
+  "queue.clearNextTitle": {
+    "status": "machine",
+    "source": "ccdd6792",
+    "draft": "762e3b00"
+  },
+  "queue.clearNextText": {
+    "status": "machine",
+    "source": "33fd1f14",
+    "draft": "8ddde690"
   },
   "search.label": {
     "status": "machine",
@@ -929,6 +969,16 @@
     "source": "a5962de4",
     "draft": "8c144c7e"
   },
+  "library.onlyFavorites": {
+    "status": "machine",
+    "source": "e28851a2",
+    "draft": "ecd22017"
+  },
+  "library.noOxitide": {
+    "status": "machine",
+    "source": "612932b5",
+    "draft": "3b5f43e5"
+  },
   "lyrics.loading": {
     "status": "machine",
     "source": "d693046c",
@@ -989,11 +1039,6 @@
     "source": "716c86dc",
     "draft": "a1b5a505"
   },
-  "cast.playOn": {
-    "status": "machine",
-    "source": "b6496b59",
-    "draft": "87f843b0"
-  },
   "cast.looking": {
     "status": "machine",
     "source": "2eaf1f9c",
@@ -1008,16 +1053,6 @@
     "status": "machine",
     "source": "e3ebaa16",
     "draft": "8d71eb66"
-  },
-  "cast.none": {
-    "status": "machine",
-    "source": "01b6dded",
-    "draft": "2a53c10e"
-  },
-  "cast.noOther": {
-    "status": "machine",
-    "source": "0eafb73a",
-    "draft": "54d647dd"
   },
   "cast.connecting": {
     "status": "machine",
@@ -1093,6 +1128,96 @@
     "status": "machine",
     "source": "d605ad1a",
     "draft": "4e9fe6bb"
+  },
+  "where.title": {
+    "status": "machine",
+    "source": "815a4c4e",
+    "draft": "cbc1b88e"
+  },
+  "where.now": {
+    "status": "machine",
+    "source": "c24f9121",
+    "draft": "4a3e9cb0"
+  },
+  "where.pc": {
+    "status": "machine",
+    "source": "86fad77b",
+    "draft": "d2c9c461"
+  },
+  "where.default": {
+    "status": "machine",
+    "source": "b0459211",
+    "draft": "1288497b"
+  },
+  "where.exclusive": {
+    "status": "machine",
+    "source": "4883b7df",
+    "draft": "7ce11f83"
+  },
+  "where.away": {
+    "status": "machine",
+    "source": "0303e182",
+    "draft": "a7a1d9c5"
+  },
+  "where.gone": {
+    "status": "machine",
+    "source": "51e3af59",
+    "draft": "be577eed"
+  },
+  "where.failed": {
+    "status": "machine",
+    "source": "f8b52e3b",
+    "draft": "1e3b4f20"
+  },
+  "where.louder.title": {
+    "status": "machine",
+    "source": "ed7c42fe",
+    "draft": "edef34af"
+  },
+  "where.louder.text": {
+    "status": "machine",
+    "source": "fa8d8b24",
+    "draft": "ceface1b"
+  },
+  "where.louder.confirm": {
+    "status": "machine",
+    "source": "98829bac",
+    "draft": "c017c414"
+  },
+  "sleep.title": {
+    "status": "machine",
+    "source": "336c84d8",
+    "draft": "c9d4a49a"
+  },
+  "sleep.minutes": {
+    "status": "machine",
+    "source": "2c2f8339",
+    "draft": "40f8fbdc"
+  },
+  "sleep.endOfTrack": {
+    "status": "machine",
+    "source": "ad8fa8db",
+    "draft": "00bb6313"
+  },
+  "sleep.fadeNow": {
+    "status": "machine",
+    "source": "c0332647",
+    "draft": "2d17c3ff"
+  },
+  "sleep.off": {
+    "status": "machine",
+    "source": "06f0e210",
+    "draft": "c7fdddf7"
+  },
+  "sleep.left": {
+    "status": "machine",
+    "source": "43944fc3",
+    "draft": "9bcebeab"
+  },
+  "sleep.leftTrack": {
+    "status": "machine",
+    "source": "434073b6",
+    "draft": "7ba8af6a"
   },
   "source.local": {
     "status": "machine",

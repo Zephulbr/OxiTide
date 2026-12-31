@@ -149,7 +149,7 @@
               </span>
               <span class="muted time">{formatDuration(item.duration_secs)}</span>
             </button>
-            <button class="icon-btn" aria-label={t("queue.remove", { title: item.title })} onclick={() => run(api.queueRemove(index))}>
+            <button class="icon-btn" aria-label={t("queue.remove", { title: item.title })} onclick={() => void actions.takeOut(index, item)}>
               <Icon name="x" size={18} />
             </button>
           {:else}

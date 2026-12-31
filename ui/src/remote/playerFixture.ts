@@ -93,13 +93,19 @@ export function openPlayer(patch: Partial<RemoteState> = {}, api: Partial<Remote
   const full = {
     getTrack: vi.fn(async () => ({ artists: [] })),
     getFavoriteIds: vi.fn(async () => ({ tracks: [], albums: [], artists: [], playlists: [] })),
+    getFavoriteRefs: vi.fn(async () => ({ tracks: [], albums: [], artists: [] })),
     getLyrics: vi.fn(async () => null),
+    outputs: vi.fn(async () => []),
     setVolume: quiet(),
     seek: quiet(),
     next: quiet(),
     prev: quiet(),
     queueJump: quiet(),
-    queueClear: quiet(),
+    queueRemove: quiet(),
+    queueInsert: quiet(),
+    queueClearNext: quiet(),
+    setSleepTimer: quiet(),
+    fadeAndPause: quiet(),
     ...api,
   } as unknown as RemoteApi;
   const state = playing({ queueLen: rows.length, ...patch });

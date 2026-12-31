@@ -6,17 +6,19 @@
   import type { Track } from "../../lib/api";
   import { tidalId } from "../../lib/refs";
   import { useFrame, useRemote } from "../context";
-  import { art } from "../convert";
+  import { art, fromQueueItem, type RowTrack } from "../convert";
   import { bottom, clamp, playerFrame, smooth, type Spot } from "../dock";
   import { drags, type Drags } from "../drags";
   import { endsOpen, meaning, PANEL_TRAVEL, swiped, SWIPES, type Move, type Zone } from "../gestures";
   import { t } from "../i18n.svelte";
   import { motion } from "../motion";
-  import { nextRepeat, qualityBadges, REMOTE_FADE_MS, VOLUME_FINE, VOLUME_STEP } from "../nowPlaying";
-  import { hrefFor } from "../routes";
+  import { nextRepeat, qualityBadges, VOLUME_FINE, VOLUME_STEP } from "../nowPlaying";
+  import { Places } from "../places.svelte";
+  import { hrefFor, type RemoteRoute } from "../routes";
   import { coverShape } from "../shape.svelte";
   import { GLIDE, OUT } from "../shell";
   import { skip, type Way } from "../skips";
+  import { Sleep } from "../sleep.svelte";
   import { Volume } from "../volume.svelte";
   import { canTurn, isTurn, keyPlace, linePath, onCover, Turn } from "../volumeTurn";
   import Art from "./Art.svelte";
@@ -40,6 +42,8 @@
   const { store, api, actions } = remote;
   const { nav, shell } = useFrame();
   const volume = new Volume(remote);
+  const places = new Places(remote);
+  const timer = new Sleep(remote);
 
   const open = $derived(nav.has("player"));
   const panel = $derived(nav.has("panel"));
@@ -61,21 +65,28 @@
   const playing = $derived(playback?.playing ?? false);
   const badges = $derived(playback ? qualityBadges(playback) : null);
   const sleeve = $derived(coverShape.of(playback?.coverShape) === "sleeve");
-  const favorite = $derived(current ? actions.favTracks.has(current.trackId) : false);
+  const favorite = $derived(current ? actions.hearts.tracks.has(current.trackId) : false);
   /// The heart's last toggle (the desktop's FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
-  /// The Connect device playing the PC's queue (TC-D12); null while the PC plays.
-  const castDevice = $derived(playback?.castDevice ?? null);
-  /// *Play on* is offered when the PC has a known device and devices on; the PC browses
-  /// only once the sheet opens (TC-D8).
-  const castAvailable = $derived(playback?.castAvailable === true && current !== null);
 
   function run(task: Promise<unknown>) {
     void task.catch((e) => actions.fail(e));
   }
 
-  // Ids for the artist/album links (queue items carry names only).
+  /// Its row in the queue, which mostly knows its album and its artist. A TIDAL song from somewhere that gave only
+  /// names is looked up.
+  const row = $derived.by(() => {
+    const index = playback?.currentIndex ?? null;
+    const item = index === null ? undefined : store.queueItem(index);
+    return item && item.track_id === currentId ? fromQueueItem(item) : null;
+  });
   let details = $state<Track | null>(null);
+  const album = $derived.by<RemoteRoute | null>(
+    () => row?.albumRoute ?? (details?.album ? { name: "album", id: details.album.id } : null),
+  );
+  const artist = $derived.by<RemoteRoute | null>(
+    () => row?.artistRoute ?? (details?.artists[0] ? { name: "artist", id: details.artists[0].id } : null),
+  );
   $effect(() => {
     const id = currentId;
     details = null;
@@ -90,26 +101,26 @@
       .catch(() => {});
   });
   $effect(() => {
-    void actions.ensureFavorites();
+    void actions.hearts.ensure();
   });
 
   function more() {
     if (!current) return;
-    actions.openTrack(
-      {
-        trackId: current.trackId,
-        title: current.title,
-        artist: current.artist,
-        album: current.album,
-        cover: current.cover ?? null,
-        duration: current.durationSecs,
-        explicit: current.explicit ?? false,
-        artistId: details?.artists[0]?.id ?? null,
-        albumId: details?.album?.id ?? null,
-      },
-      true,
-    );
+    const playing: RowTrack = row ?? {
+      trackId: current.trackId,
+      title: current.title,
+      artist: current.artist,
+      album: current.album,
+      cover: current.cover ?? null,
+      duration: current.durationSecs,
+      explicit: false,
+      artistId: null,
+      albumId: null,
+    };
+    actions.openTrack({ ...playing, explicit: current.explicit ?? false, albumRoute: album, artistRoute: artist }, true);
   }
+
+  $effect(() => timer.follow(near || open));
 
   /* ---- What comes next, by the engine's own rule ---- */
 
@@ -117,6 +128,8 @@
   const next = $derived(following === null ? undefined : store.queueItem(following));
   $effect(() => {
     void store.queueVersion;
+    const now = playback?.currentIndex ?? null;
+    if (now !== null) void store.ensureQueue(now, now + 1);
     if (following !== null) void store.ensureQueue(following, following + 1);
   });
 
@@ -314,14 +327,6 @@
     });
   });
 
-  function confirmClear() {
-    actions.sheet = {
-      title: t("queue.clearTitle"),
-      subtitle: t("queue.clearSubtitle"),
-      items: [{ label: t("queue.clear"), icon: "x", run: () => run(api.queueClear()) }],
-    };
-  }
-
   /* ---- The focus ---- */
 
   // It takes the focus with it, and leaves it where it came from.
@@ -475,15 +480,6 @@
   };
 </script>
 
-{#snippet what()}
-  <span class="what">
-    {#if badges?.label}<span class="tier">{badges.label}</span>{/if}
-    {#if badges?.detail}<span>{badges.detail}</span>{/if}
-    {#if playback?.bitPerfect}<span class="tier">{t("np.bitPerfect")}</span>{/if}
-    {#each playback?.dspStages ?? [] as stage (stage)}<span>{stage}</span>{/each}
-  </span>
-{/snippet}
-
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
   class="player"
@@ -509,16 +505,27 @@
       >
         <Icon name="chevron-down" size={24} />
       </button>
+      {#if drawn && playback}
+        <button
+          class="where"
+          aria-label={t("where.now", { place: places.now })}
+          aria-describedby="player-quality"
+          onclick={() => places.open()}
+        >
+          <b>
+            <Icon name={places.player === null ? "speaker" : "cast"} size={15} />
+            <span class="ellipsis">{places.now}</span>
+            <Icon name="chevron-down" size={15} />
+          </b>
+          <span class="what" id="player-quality">
+            {#if badges?.label}<span class="tier">{badges.label}</span>{/if}
+            {#if badges?.detail}<span>{badges.detail}</span>{/if}
+            {#if playback.bitPerfect}<span class="tier">{t("np.bitPerfect")}</span>{/if}
+            {#each playback.dspStages as stage (stage)}<span>{stage}</span>{/each}
+          </span>
+        </button>
+      {/if}
       {#if drawn && current}
-        {#if castAvailable}
-          <!-- While casting too: another device takes playback over (T66). -->
-          <button class="where" aria-label={t("cast.playOn")} onclick={() => void actions.playOn(castDevice)}>
-            <b><Icon name="cast" size={15} />{t("cast.playOn")}<Icon name="chevron-down" size={15} /></b>
-            {@render what()}
-          </button>
-        {:else}
-          <div class="where">{@render what()}</div>
-        {/if}
         <button class="icon-btn" aria-label={t("np.more")} onclick={more}><Icon name="ellipsis" size={22} /></button>
       {/if}
     </header>
@@ -561,15 +568,15 @@
             <div class="titles" in:fade={{ duration: motion(240) }}>
               <h1><span class="ellipsis">{current.title}</span>{#if current.explicit}<span class="badge">{t("np.explicitBadge")}</span>{/if}</h1>
               <p class="ellipsis">
-                {#if details?.artists[0]}
-                  <a href={hrefFor({ name: "artist", id: details.artists[0].id })}>{current.artist}</a>
+                {#if artist}
+                  <a href={hrefFor(artist)}>{current.artist}</a>
                 {:else}
                   <span>{current.artist}</span>
                 {/if}
                 {#if current.album}
                   <span class="muted"> · </span>
-                  {#if details?.album}
-                    <a class="muted" href={hrefFor({ name: "album", id: details.album.id })}>{current.album}</a>
+                  {#if album}
+                    <a class="muted" href={hrefFor(album)}>{current.album}</a>
                   {:else}
                     <span class="muted">{current.album}</span>
                   {/if}
@@ -584,21 +591,21 @@
             aria-label={favorite ? t("np.unfavorite") : t("np.favorite")}
             onclick={() => {
               heartFx = toggledFx(heartFx, favorite);
-              actions.toggleTrack(current.trackId);
+              void actions.heart({ kind: "track", ref: current.trackId });
             }}
           >
             <FavoriteHeart size={24} fx={heartFx} />
           </button>
         </div>
 
-        {#if castDevice !== null}
+        {#if places.player !== null}
           <div class="casting" use:comes={[0.52, 0.9]}>
             <Icon name="cast" size={18} />
-            <span class="ellipsis" role="status">{t("cast.playingOn", { device: castDevice })}</span>
+            <span class="ellipsis" role="status">{t("cast.playingOn", { device: places.player })}</span>
             <button
               class="pill"
-              aria-label={t("cast.stopNamed", { device: castDevice })}
-              onclick={() => void actions.stopCast()}
+              aria-label={t("cast.stopNamed", { device: places.player })}
+              onclick={() => void places.stopCast()}
             >{t("cast.stop")}</button>
           </div>
         {/if}
@@ -663,13 +670,15 @@
           <button class="key words" onclick={() => showPanel("lyrics")}>{t("np.lyrics")}</button>
           <button
             class="key round moon"
-            aria-label={t("np.fadePause")}
-            title={t("np.fadePause")}
-            onclick={() => run(api.fadeAndPause(REMOTE_FADE_MS))}
-            disabled={!playing}
+            class:on={timer.on}
+            aria-label={t("sleep.title")}
+            aria-describedby="player-sleep"
+            onclick={() => timer.open()}
           >
-            <Icon name="moon" size={20} />
+            <Icon name="moon" size={timer.left ? 14 : 20} />
+            {#if timer.left}<small aria-hidden="true">{timer.left}</small>{/if}
           </button>
+          <span id="player-sleep" hidden>{timer.says}</span>
         </div>
       </div>
 
@@ -702,8 +711,13 @@
               <button class="icon-btn" aria-label={t("queue.showCurrent")} onclick={() => queue?.showCurrent()}>
                 <Icon name="circle-dot" size={20} />
               </button>
-              <button class="icon-btn" aria-label={t("queue.clear")} disabled={!playback?.queueLen} onclick={confirmClear}>
-                <Icon name="trash-2" size={20} />
+              <button
+                class="icon-btn"
+                aria-label={t("queue.more")}
+                disabled={!playback?.queueLen}
+                onclick={() => actions.openQueue((playback?.currentIndex ?? -1) + 1 < (playback?.queueLen ?? 0))}
+              >
+                <Icon name="ellipsis" size={20} />
               </button>
             </span>
           {/if}
@@ -782,6 +796,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
+    min-height: 44px;
     max-width: 100%;
     padding: 2px 10px;
     border-radius: 12px;
@@ -790,9 +806,13 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    max-width: 100%;
     font-size: 14px;
     font-weight: 650;
     line-height: 1.35;
+  }
+  .where b :global(svg) {
+    flex: none;
   }
   .where b :global(svg:last-child) {
     color: var(--text-muted);
@@ -1057,6 +1077,18 @@
   }
   .moon {
     color: var(--text-muted);
+  }
+  /* What is left stands under the moon. */
+  .moon.on {
+    align-content: center;
+    gap: 1px;
+    color: var(--accent);
+  }
+  .moon small {
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
   }
   .empty {
     position: absolute;

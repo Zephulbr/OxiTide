@@ -26,6 +26,7 @@
   import LocalAlbum from "./pages/LocalAlbum.svelte";
   import LocalArtist from "./pages/LocalArtist.svelte";
   import LocalMix from "./pages/LocalMix.svelte";
+  import OxitidePlaylist from "./pages/OxitidePlaylist.svelte";
   import Mix from "./pages/Mix.svelte";
   import Mixes from "./pages/Mixes.svelte";
   import Playlist from "./pages/Playlist.svelte";
@@ -43,14 +44,14 @@
   const client = createClient();
   const api = remoteApi(client.call);
   const store = new RemoteStore({ call: client.call });
-  const actions = new RemoteActions(api);
+  const sources = new Sources(api);
+  const actions = new RemoteActions(api, sources);
   const nav = new Nav();
   const shell = new Shell();
   const flights = new Flights();
-  const sources = new Sources(api);
   provideRemote({ api, store, actions, sources, search: new Search(api, sources), keys: new Keys() });
   provideFrame({ nav, shell });
-  store.onFavorite = (change) => actions.applyFavorite(change);
+  store.onFavorite = (change) => actions.hearts.heard(change);
   actions.go = (href) => nav.go(href);
   actions.back = () => nav.back();
   startDynamicColor(api, store);
@@ -126,6 +127,10 @@
   $effect(() => {
     if (live || (ready && !signedOut && !sources.asked)) void untrack(checkSources);
   });
+  // While it was away it heard of no hearts.
+  $effect(() => {
+    if (live) void untrack(() => actions.hearts.again());
+  });
   $effect(() => {
     const tab = nav.tab;
     if (nav.top) return;
@@ -192,16 +197,29 @@
     if (from && top && top.key !== under) flights.open(top.key, from);
   }
 
-  /// A message keeps clear of whatever is at the bottom now. In the player the keys are there: it goes to the top.
-  function clear(node: HTMLElement) {
-    const stop = shell.watch(() => {
-      node.classList.toggle("up", shell.player.at > 0.5);
+  /// Over what the lyrics have at the bottom of the player (*Follow the song*).
+  const PANEL_CLEAR = 72;
+
+  /// A message keeps clear of whatever is at the bottom now. Under the big cover the keys are there, and so is a sheet
+  /// (`sheet`): it goes to the top. Over the queue it is at the bottom, where the thumb can press what it offers.
+  function clear(node: HTMLElement, sheet: boolean) {
+    const place = () => {
+      const player = shell.player.at > 0.5;
+      const panel = player && shell.panel.at > 0.5;
+      node.classList.toggle("up", sheet || (player && !panel));
       const away = shell.away.at;
       const bar = 62 * Math.max(shell.search.at, shell.keys.at) * (1 - smooth(0.4, 1, away));
-      const over = (shell.empty ? 88 : bottom(shell.room.width || 360, { away }).clear) + bar;
-      node.style.setProperty("--clear", `${over.toFixed(0)}px`);
-    });
-    return { destroy: stop };
+      const page = (shell.empty ? 88 : bottom(shell.room.width || 360, { away }).clear) + bar;
+      node.style.setProperty("--clear", `${(panel ? PANEL_CLEAR : page).toFixed(0)}px`);
+    };
+    const stop = shell.watch(place);
+    return {
+      update(open: boolean) {
+        sheet = open;
+        place();
+      },
+      destroy: stop,
+    };
   }
 </script>
 
@@ -282,6 +300,8 @@
           <Artist id={route.id} {seed} />
         {:else if route.name === "playlist"}
           <Playlist id={route.id} {seed} />
+        {:else if route.name === "oxitide"}
+          <OxitidePlaylist id={route.id} {seed} />
         {:else if route.name === "mix"}
           <Mix id={route.id} {seed} />
         {:else if route.name === "local-album"}
@@ -297,7 +317,7 @@
     <Player {near} onsettle={movePlayer} />
     <Sheet />
     {#if actions.toast}
-      <div class="toast" role="status" use:clear in:fly={{ y: 16, duration: motion(200) }} out:fade={{ duration: motion(160) }}>
+      <div class="toast" role="status" use:clear={actions.sheet !== null} in:fly={{ y: 16, duration: motion(200) }} out:fade={{ duration: motion(160) }}>
         {actions.toast}
         {#if actions.toastKey}
           <button onclick={() => actions.runToast()}>{actions.toastKey.label}</button>

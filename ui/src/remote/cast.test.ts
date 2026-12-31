@@ -8,6 +8,7 @@ import Player from "./components/Player.svelte";
 import Sheet from "./components/Sheet.svelte";
 import SmallPlayer from "./components/SmallPlayer.svelte";
 import { FRAME_KEY, REMOTE_KEY } from "./context";
+import { Places } from "./places.svelte";
 import { noStandIns, openFrame, standInForLayout } from "./playerFixture";
 import { RemoteError, type Call } from "./rpc";
 import { RemoteStore } from "./store.svelte";
@@ -23,6 +24,7 @@ function setup(api: Partial<RemoteApi> = {}) {
   const full = {
     getTrack: vi.fn(async () => ({ artists: [] })),
     getFavoriteIds: vi.fn(async () => ({ tracks: [], albums: [], artists: [] })),
+    outputs: vi.fn(async () => []),
     castDevices: vi.fn(async () => DEVICES),
     castTo: vi.fn(async () => {}),
     stopCast: vi.fn(async () => {}),
@@ -38,7 +40,7 @@ function setup(api: Partial<RemoteApi> = {}) {
     [REMOTE_KEY, { api: full, store, actions }],
     [FRAME_KEY, openFrame()],
   ]);
-  return { api: full, store, actions, context };
+  return { api: full, store, actions, places: new Places({ api: full, store, actions }), context };
 }
 
 function remoteState(patch: Partial<RemoteState> = {}): RemoteState {
@@ -86,40 +88,48 @@ describe("the phone's cast commands", () => {
   });
 });
 
-describe("Play on", () => {
-  const playOn = () => screen.queryByRole("button", { name: "Play on" });
+const where = () => screen.getByRole("button", { name: /^Where it plays/ });
 
-  it("is offered from the PC's state, with no browse until it is opened", async () => {
+describe("TIDAL Connect in where it plays", () => {
+  it("is offered from the PC's state, with no browse until the sheet is opened", async () => {
     const { store, context, api } = setup();
     store.applyState(remoteState({ castAvailable: true }), true);
     render(Player, { props: PLAYER, context });
-    await waitFor(() => expect(playOn()).toBeTruthy());
+    render(Sheet, { context });
     store.applyState(remoteState({ castAvailable: true, playing: false }), false);
     await sleep();
     expect(api.castDevices).not.toHaveBeenCalled();
+    await fireEvent.click(where());
+    expect(api.castDevices).toHaveBeenCalledOnce();
+    expect(await screen.findByText("TIDAL Connect")).toBeTruthy();
   });
 
   it.each([
     ["the PC has none to offer", { castAvailable: false }],
     ["an older PC does not say", {}],
-  ])("is hidden when %s", async (_why, patch) => {
+  ])("is left out when %s", async (_why, patch) => {
     const { store, context, api } = setup();
     store.applyState(remoteState(patch), true);
     render(Player, { props: PLAYER, context });
+    render(Sheet, { context });
+    await fireEvent.click(where());
     await sleep();
-    expect(playOn()).toBeNull();
+    expect(screen.queryByText("TIDAL Connect")).toBeNull();
     expect(api.castDevices).not.toHaveBeenCalled();
   });
 
-  it("closes with a line when the PC refuses or lists none", async () => {
-    const { actions } = setup({
+  it("is gone again when the PC refuses, and the PC's outputs stay", async () => {
+    const speakers = { id: "spk", name: "Speakers", now: null, kind: "speakers", icon: "", selected: true, exclusive: false, connected: true };
+    const { store, actions, places } = setup({
+      outputs: vi.fn(async () => [speakers]) as never,
       castDevices: vi.fn(async () => {
         throw new RemoteError("forbidden", "devices off", 403);
       }),
     });
-    await actions.playOn();
-    expect(actions.sheet).toBeNull();
-    expect(actions.toast).not.toBe("");
+    store.applyState(remoteState({ castAvailable: true }), true);
+    places.open();
+    await waitFor(() => expect(actions.sheet?.items.map((it) => it.label)).toEqual(["Speakers"]));
+    expect(actions.toast).toBe("");
   });
 
   it("lists the known devices as looking, then found or not, and casts to a found one", async () => {
@@ -132,18 +142,17 @@ describe("Play on", () => {
     store.applyState(remoteState({ castAvailable: true }), true);
     render(Player, { props: PLAYER, context });
     render(Sheet, { context });
-    await waitFor(() => expect(playOn()).toBeTruthy());
 
     // The first time, no names are known yet: one row while the PC looks.
-    await fireEvent.click(playOn()!);
-    expect(screen.getByRole("dialog", { name: "Play on" })).toBeTruthy();
+    await fireEvent.click(where());
+    expect(screen.getByRole("dialog", { name: "Where it plays" })).toBeTruthy();
     expect(screen.getAllByText("Looking…")).toHaveLength(1);
     answer(DEVICES);
     await waitFor(() => expect(screen.getByText("Available")).toBeTruthy());
     actions.sheet = null;
 
     // Later, the last answer's names show while it looks again.
-    await fireEvent.click(playOn()!);
+    await fireEvent.click(where());
     expect(screen.getAllByText("Looking…")).toHaveLength(2);
     const choice = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
     expect(choice(/^Den/).disabled).toBe(true);
@@ -160,13 +169,15 @@ describe("Play on", () => {
 
   it("does not reopen a sheet closed while the PC was looking", async () => {
     let answer: (devices: RemoteCastDevice[]) => void = () => {};
-    const { actions } = setup({
+    const { store, actions, places } = setup({
       castDevices: vi.fn(() => new Promise<RemoteCastDevice[]>((resolve) => (answer = resolve))),
     });
-    const opening = actions.playOn();
+    store.applyState(remoteState({ castAvailable: true }), true);
+    places.open();
+    expect(actions.sheet).not.toBeNull();
     actions.sheet = null;
     answer(DEVICES);
-    await opening;
+    await sleep();
     expect(actions.sheet).toBeNull();
   });
 
@@ -176,18 +187,18 @@ describe("Play on", () => {
     ["already_casting", "Another cast is still starting. Try again in a moment."],
     ["failed", "Couldn't cast to Den."],
   ])("words the %s error from its code", async (code, text) => {
-    const { actions } = setup({
+    const { actions, places } = setup({
       castTo: vi.fn(async () => {
         throw new RemoteError(code, "session 4411 refused");
       }),
     });
-    await actions.castTo({ id: "txt-den", name: "Den" });
+    await places.castTo({ id: "txt-den", name: "Den" });
     expect(actions.toast).toBe(text);
   });
 });
 
 describe("the phone while the PC casts", () => {
-  it("names the device and stops it, with no browse until Play on opens", async () => {
+  it("names the device and stops it, with no browse until the sheet opens", async () => {
     const { store, context, api } = setup();
     store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
     render(Player, { props: PLAYER, context });
@@ -201,7 +212,7 @@ describe("the phone while the PC casts", () => {
   });
 
   // T66: another device takes playback over, with no Stop first.
-  it("offers Play on with the other known devices, and casts to one", async () => {
+  it("offers the other known devices, and casts to one", async () => {
     const both: RemoteCastDevice[] = [
       { id: "txt-den", name: "Den", found: true },
       { id: "txt-attic", name: "Attic", found: true },
@@ -210,22 +221,17 @@ describe("the phone while the PC casts", () => {
     store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
     render(Player, { props: PLAYER, context });
     render(Sheet, { context });
-    const playOn = await waitFor(() => screen.getByRole("button", { name: "Play on" }));
-    await fireEvent.click(playOn);
+    expect(where().getAttribute("aria-label")).toBe("Where it plays: Den");
+    await fireEvent.click(where());
+    // The one that plays is marked, and a tap on it does nothing.
     await waitFor(() => expect(screen.getByText("Available")).toBeTruthy());
-    const sheet = screen.getByRole("dialog", { name: "Play on" });
-    expect(sheet.textContent).toContain("Attic");
-    expect(sheet.textContent).not.toContain("Den");
-    await fireEvent.click(screen.getByRole("button", { name: /^Attic/ }));
+    expect(screen.getByRole("button", { pressed: true, name: "Den" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Den" }));
+    expect(api.castTo).not.toHaveBeenCalled();
+    await fireEvent.click(where());
+    await fireEvent.click(await screen.findByRole("button", { name: /^Attic\s*Available/ }));
     expect(api.castTo).toHaveBeenCalledWith("txt-attic");
     expect(actions.toast).toBe("Connecting to Attic…");
-  });
-
-  it("says so when the device playing is the only one known", async () => {
-    const { actions } = setup({ castDevices: vi.fn(async () => [{ id: "txt-den", name: "Den", found: true }]) });
-    await actions.playOn("Den");
-    expect(actions.sheet).toBeNull();
-    expect(actions.toast).toBe("No other devices to play on.");
   });
 
   it("words the device ending the cast to fit a stop on it and another app", async () => {
@@ -242,12 +248,12 @@ describe("the phone while the PC casts", () => {
   });
 
   it("says when the stop fails", async () => {
-    const { actions } = setup({
+    const { actions, places } = setup({
       stopCast: vi.fn(async () => {
         throw new Error("no");
       }),
     });
-    await actions.stopCast();
+    await places.stopCast();
     expect(actions.toast).toBe("Couldn't stop playback on the device.");
   });
 

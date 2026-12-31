@@ -15,7 +15,7 @@
   const { api, actions } = remote;
 
   async function load() {
-    void actions.ensureFavorites();
+    void actions.hearts.ensure();
     const [artist, top, albums, singles, similar] = await Promise.all([
       api.getArtist(id),
       api.getArtistTopTracksPage(id, 0, 10),
@@ -47,8 +47,8 @@
     image={found ? artistImage(found.artist) : ""}
     {list}
     second={{ label: t("artist.radio"), icon: "radio", run: radio }}
-    favorite={actions.favArtists.has(tidalDtoRef(id))}
-    onfavorite={() => actions.toggleArtist(tidalDtoRef(id))}
+    favorite={actions.hearts.artists.has(tidalDtoRef(id))}
+    onfavorite={() => actions.heart({ kind: "artist", ref: tidalDtoRef(id) })}
   />
   <Loader {load} key={id} bind:value={found}>
     {#snippet children({ top, albums, singles, similar })}

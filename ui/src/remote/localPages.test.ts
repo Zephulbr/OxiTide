@@ -62,8 +62,8 @@ describe("Library", () => {
     expect(screen.getByRole("button", { name: "Playlists" })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Local" }));
     expect([pressed("Local"), ways()]).toEqual(["true", LOCAL_WAYS]);
-    // The PC's own playlists come later (RM2-D26).
-    expect(screen.queryByRole("button", { name: "Playlists" })).toBeNull();
+    // Here they are OxiTide's own.
+    expect(screen.getByRole("button", { name: "Playlists" })).toBeTruthy();
     await screen.findByText("Record 1");
     cleanup();
     mount(Library, { libraryAlbums: albums() }, {}, [TIDAL, LOCAL]);

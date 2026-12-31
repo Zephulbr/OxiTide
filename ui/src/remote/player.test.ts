@@ -235,14 +235,25 @@ describe("what comes next", () => {
     expect(nav.has("player")).toBe(true);
   });
 
-  it("asks before the queue is cleared", async () => {
-    const { api, actions } = openPlayer();
+  it("is cleared only after a question, and what plays goes on", async () => {
+    const { api, context } = openPlayer();
+    render(Sheet, { context });
     await fireEvent.click(tile());
-    await fireEvent.click(button("Clear queue"));
-    expect(actions.sheet?.title).toBe("Clear the queue?");
-    expect(api.queueClear).not.toHaveBeenCalled();
-    actions.sheet!.items[0].run?.();
-    expect(api.queueClear).toHaveBeenCalledOnce();
+    await fireEvent.click(button("More for the queue"));
+    await fireEvent.click(button("Clear what comes next"));
+    expect(screen.getByRole("dialog", { name: "Clear what comes next?" }).textContent).toContain("The current track plays on.");
+    expect(api.queueClearNext).not.toHaveBeenCalled();
+    await fireEvent.click(button("Clear what comes next"));
+    expect(api.queueClearNext).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("cannot be cleared where nothing comes", async () => {
+    const { context } = openPlayer({ currentIndex: 2 });
+    render(Sheet, { context });
+    await fireEvent.click(tile());
+    await fireEvent.click(button("More for the queue"));
+    expect((button("Clear what comes next") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -326,6 +337,20 @@ describe("what the player says", () => {
     });
     expect(document.querySelector("header")!.textContent).toMatch(/MAX\s*24-bit \/ 96 kHz\s*BIT-PERFECT/);
     expect(document.querySelector("h1")!.textContent).toBe("Song 2E");
+  });
+
+  it("leads to the album and the artist its row in the queue names, without asking TIDAL about a file", async () => {
+    const file = song(2, { track_id: "local:abc", artist_refs: [{ ref: "local:band1", name: "Artist 2" }], album_id: "local:rec1" });
+    const current = { trackId: "local:abc" as const, title: "Song 2", artist: "Artist 2", album: "Album", cover: null, durationSecs: 200 };
+    const { api, context } = openPlayer({ current }, {}, [song(1), file, song(3)]);
+    await waitFor(() => expect(face().getByRole("link", { name: "Album" }).getAttribute("href")).toBe("#/local/album/rec1"));
+    expect(face().getByRole("link", { name: "Artist 2" }).getAttribute("href")).toBe("#/local/artist/band1");
+    expect(api.getTrack).not.toHaveBeenCalled();
+    render(Sheet, { context });
+    await fireEvent.click(button("More"));
+    expect(button("Go to album")).toBeTruthy();
+    expect(button("Go to artist")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Track radio" })).toBeNull();
   });
 
   it("offers something to play when nothing is", () => {

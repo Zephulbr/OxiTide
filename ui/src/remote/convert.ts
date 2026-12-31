@@ -7,6 +7,7 @@ import type {
   HistoryEntry,
   LocalMixShelf,
   Mix,
+  OxitidePlaylist,
   PageItem,
   PageTrackInput,
   Playlist,
@@ -17,9 +18,9 @@ import type {
 } from "../lib/api";
 import { artistArt, coverUrl, type CoverSize } from "../lib/artwork";
 import { isPlayableTrack, pageTrackInput } from "../lib/media";
-import { artRefFromLegacy, LOCAL_SOURCE, parseRef, tidalDtoRef, tidalId, type ArtRef } from "../lib/refs";
+import { artRefFromLegacy, LOCAL_SOURCE, parseRef, tidalArtistLinks, tidalDtoRef, tidalId, type ArtRef } from "../lib/refs";
 import type { RemoteRoute } from "./routes";
-import { localRoute, routeForItem } from "./routes";
+import { localRoute, oxitideRoute, refRoute, routeForItem } from "./routes";
 import { t } from "./i18n.svelte";
 import { mixTitle } from "./mixTitle";
 
@@ -45,6 +46,8 @@ export interface RowTrack {
   /// False for a Local track whose drive is not connected: it shows dimmed and
   /// is left out of what plays. Absent means playable.
   available?: boolean;
+  /// The refs behind its names. They go with it into the queue and into a playlist, so its names are links there too.
+  links?: Pick<QueueItem, "artist_refs" | "album_id">;
 }
 
 /// A Local track as the shared library reads give it (`TrackSummary`).
@@ -63,6 +66,7 @@ export function fromSummary(summary: TrackSummary): RowTrack {
     albumRoute: summary.album_ref ? localRoute("album", summary.album_ref) : null,
     artistRoute: artist ? localRoute("artist", artist.ref) : null,
     available: summary.available,
+    links: { artist_refs: summary.artists, album_id: summary.album_ref },
   };
 }
 
@@ -77,6 +81,7 @@ export function fromTrack(t: Track): RowTrack {
     explicit: t.explicit,
     artistId: t.artists[0]?.id ?? null,
     albumId: t.album?.id ?? null,
+    links: { artist_refs: tidalArtistLinks(t.artists), album_id: t.album ? tidalDtoRef(t.album.id) : undefined },
   };
 }
 
@@ -109,7 +114,9 @@ export function fromHistory(entry: HistoryEntry): RowTrack {
   };
 }
 
+/// A row of the queue, or of one of OxiTide's playlists, which keeps songs in the same form.
 export function fromQueueItem(item: QueueItem): RowTrack {
+  const { artist_refs, album_id } = item;
   return {
     trackId: item.track_id,
     title: item.title,
@@ -120,6 +127,9 @@ export function fromQueueItem(item: QueueItem): RowTrack {
     explicit: false,
     artistId: null,
     albumId: null,
+    albumRoute: album_id ? refRoute("album", album_id) : null,
+    artistRoute: artist_refs?.[0] ? refRoute("artist", artist_refs[0].ref) : null,
+    links: { artist_refs, album_id },
   };
 }
 
@@ -149,6 +159,7 @@ export function toQueueItem(row: RowTrack): QueueItem {
     album: row.album,
     duration_secs: row.duration,
     cover: row.cover,
+    ...row.links,
   };
 }
 
@@ -246,6 +257,19 @@ export function playlistTile(playlist: Playlist): Tile {
     image: art(artRefFromLegacy(playlist.squareImage ?? playlist.image)),
     round: false,
     route: { name: "playlist", id: playlist.uuid },
+    track: null,
+  };
+}
+
+/// One of OxiTide's own playlists: it has no picture of its own, so its first song's cover.
+export function oxitideTile(playlist: OxitidePlaylist): Tile {
+  return {
+    key: playlist.id,
+    title: playlist.name,
+    subtitle: ["OxiTide", t("common.trackCount", { count: playlist.count })].join(" · "),
+    image: art(playlist.covers[0]),
+    round: false,
+    route: oxitideRoute(playlist.id),
     track: null,
   };
 }

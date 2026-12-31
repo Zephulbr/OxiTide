@@ -1,5 +1,6 @@
 import type { PageItem } from "../lib/api";
 import { isPagePath, type PagePath } from "../lib/pageLinks";
+import { parseRef, tidalId, type Ref } from "../lib/refs";
 
 /// The remote's hash routes (spec §6.5: no routing library).
 export type RemoteRoute =
@@ -21,6 +22,8 @@ export type RemoteRoute =
   | { name: "album"; id: number }
   | { name: "artist"; id: number }
   | { name: "playlist"; id: string }
+  /// One of OxiTide's own playlists. `id` is the part of the ref after `oxitide:`.
+  | { name: "oxitide"; id: string }
   | { name: "mix"; id: string }
   // The Local source's library (V2-D13). `id` is the part of the ref after `local:`.
   | { name: "local-tracks" }
@@ -46,6 +49,17 @@ export function localRoute(kind: "album" | "artist", ref: string): RemoteRoute |
   if (colon < 0 || ref.slice(0, colon) !== "local") return null;
   const id = ref.slice(colon + 1);
   return TOKEN.test(id) ? { name: kind === "album" ? "local-album" : "local-artist", id } : null;
+}
+
+/// The page of an album or an artist, TIDAL's or one of the PC's files.
+export function refRoute(kind: "album" | "artist", ref: Ref): RemoteRoute | null {
+  const id = tidalId(ref);
+  return id === null ? localRoute(kind, ref) : { name: kind, id };
+}
+
+export function oxitideRoute(ref: string): RemoteRoute | null {
+  const { source, id = "" } = parseRef(ref) ?? {};
+  return source === "oxitide" && TOKEN.test(id) ? { name: "oxitide", id } : null;
 }
 
 /// A bare address, a pairing link and anything unknown open Home (RM2-D7).
@@ -79,6 +93,7 @@ export function parseHash(hash: string): RemoteRoute {
       if (arg && NUMERIC.test(arg)) return { name: head, id: Number(arg) };
       break;
     case "playlist":
+    case "oxitide":
     case "mix":
       if (arg && TOKEN.test(arg)) return { name: head, id: arg };
       break;
@@ -121,6 +136,7 @@ export function hrefFor(route: RemoteRoute): string {
     case "album":
     case "artist":
     case "playlist":
+    case "oxitide":
     case "mix":
       return `#/${route.name}/${encodeURIComponent(String(route.id))}`;
     default:
@@ -174,6 +190,7 @@ export function tabFor(route: RemoteRoute): string {
     case "history":
     case "favorites":
     case "playlists":
+    case "oxitide":
     case "local-tracks":
     case "local-album":
     case "local-artist":

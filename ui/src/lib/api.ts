@@ -1809,6 +1809,21 @@ export interface RemoteStream {
   bitDepth: number;
   bitrateKbps?: number | null;
 }
+/** An output a phone may pick (`remote_outputs`, `remote/outputs.rs`; RM2-D27). */
+export interface RemoteOutput {
+  /** "" is the system default. */
+  id: string;
+  /** Null for the system default, which the phone words itself. */
+  name: string | null;
+  /** The device the system default is right now, when it is known. */
+  now: string | null;
+  kind: DeviceKind;
+  /** The icon chosen on the PC: "" from the kind, "none", or a name. */
+  icon: string;
+  selected: boolean;
+  exclusive: boolean;
+  connected: boolean;
+}
 export interface RemoteState {
   loggedIn: boolean;
   playing: boolean;
@@ -1838,6 +1853,10 @@ export interface RemoteState {
   /// Whether the PC draws the playing cover as a record or a sleeve; absent from an
   /// older PC, which draws a record.
   coverShape?: "disc" | "sleeve";
+  /// The PC's output, by name (null is the system default); absent from an older PC.
+  output?: { name: string | null; exclusive: boolean };
+  /// The PC's one sleep timer, with what was left of it when this was sent.
+  sleep?: SleepTimerDto;
 }
 export interface RemoteQueuePage {
   items: QueueItem[];

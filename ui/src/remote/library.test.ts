@@ -41,7 +41,7 @@ describe("what the Library shows", () => {
   });
 
   it("falls back when what was kept makes no sense", () => {
-    kept.set("oxi.library", '{"source":"moon","shelves":{"local":"playlists"},"sorts":{"playlists":"artist"}}');
+    kept.set("oxi.library", '{"source":"moon","shelves":{"local":"mixes"},"sorts":{"playlists":"artist"}}');
     const choice = new LibraryChoice(both);
     expect([choice.source, choice.shelf, choice.sort]).toEqual(["tidal", "playlists", "recent"]);
     choice.use("local");

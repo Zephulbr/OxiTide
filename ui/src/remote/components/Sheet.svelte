@@ -6,10 +6,42 @@
 
   const { actions } = useRemote();
   let panel = $state<HTMLDivElement | null>(null);
+  let input = $state<HTMLInputElement | null>(null);
+  /// The name that is being typed.
+  let name = $state("");
+  $effect.pre(() => {
+    name = actions.sheet?.name?.value ?? "";
+  });
 
   $effect(() => {
-    if (actions.sheet) panel?.querySelector<HTMLButtonElement>("button")?.focus();
+    if (!actions.sheet) return;
+    if (input) {
+      input.focus();
+      input.select();
+    } else panel?.querySelector<HTMLButtonElement>("button")?.focus();
   });
+
+  /// Where the keyboard lies over the page instead of making it smaller (iOS), the sheet goes up with it.
+  $effect(() => {
+    const seen = window.visualViewport;
+    if (!input || !panel || !seen) return;
+    const box = panel;
+    const lift = () => (box.style.bottom = `${Math.max(0, window.innerHeight - seen.height - seen.offsetTop).toFixed(0)}px`);
+    seen.addEventListener("resize", lift);
+    seen.addEventListener("scroll", lift);
+    return () => {
+      seen.removeEventListener("resize", lift);
+      seen.removeEventListener("scroll", lift);
+      box.style.bottom = "";
+    };
+  });
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    const field = actions.sheet?.name;
+    if (!field || name.trim() === "") return;
+    void actions.runSheet({ run: () => field.run(name.trim()) });
+  }
 </script>
 
 {#if actions.sheet}
@@ -21,8 +53,25 @@
       {#if sheet.subtitle}<span class="muted ellipsis">{sheet.subtitle}</span>{/if}
     </header>
     {#if sheet.settings}<RemoteSettings />{/if}
+    {#if sheet.text}<p class="text">{sheet.text}</p>{/if}
+    {#if sheet.name}
+      <form onsubmit={submit}>
+        <input
+          class="well"
+          bind:this={input}
+          bind:value={name}
+          aria-label={sheet.name.label}
+          placeholder={sheet.name.label}
+          maxlength={sheet.name.max}
+          enterkeyhint="done"
+          autocomplete="off"
+        />
+        <button class="key primary" disabled={name.trim() === ""}>{t("common.save")}</button>
+      </form>
+    {/if}
     <ul>
-      {#each sheet.items as item, i (`${item.label}-${i}`)}
+      {#each sheet.items as item, i (i)}
+        {#if item.group}<li class="group muted">{item.group}</li>{/if}
         <li>
           <button
             disabled={item.disabled}
@@ -30,15 +79,12 @@
             aria-pressed={item.chosen}
             onclick={() => actions.runSheet(item)}
           >
-            {#if item.chosen === false}<span class="none"></span>{:else}<Icon name={item.icon} size={20} />{/if}
-            {#if item.detail}
-              <span class="two">
-                <span class="ellipsis">{item.label}</span>
-                <span class="muted ellipsis">{item.detail}</span>
-              </span>
-            {:else}
+            {#if item.icon}<Icon name={item.icon} size={20} />{:else if item.icon === null}<span class="none"></span>{/if}
+            <span class="two">
               <span class="ellipsis">{item.label}</span>
-            {/if}
+              {#if item.detail}<span class="muted ellipsis">{item.detail}</span>{/if}
+            </span>
+            {#if item.chosen}<Icon name="check" size={20} />{/if}
           </button>
         </li>
       {/each}
@@ -100,13 +146,47 @@
     color: var(--accent);
     font-weight: 600;
   }
+  li :global(svg) {
+    flex: none;
+  }
+  .group {
+    padding: 12px 4px 2px;
+    font-size: 13px;
+    font-weight: 650;
+  }
   .none {
+    flex: none;
     width: 20px;
   }
   li button:disabled {
     opacity: 0.55;
   }
+  .text {
+    margin: 12px 4px 4px;
+    line-height: 1.45;
+  }
+  form {
+    display: flex;
+    gap: 10px;
+    padding: 14px 0 10px;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radius-control);
+    font-size: 16px;
+  }
+  form .key {
+    flex: none;
+    padding: 0 20px;
+    border-radius: var(--radius-control);
+    font-weight: 650;
+  }
   .two {
+    flex: 1;
     display: flex;
     flex-direction: column;
     min-width: 0;

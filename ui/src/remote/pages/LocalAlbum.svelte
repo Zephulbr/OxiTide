@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatTotalDuration } from "../../lib/format";
+  import type { Ref } from "../../lib/refs";
   import Loader from "../components/Loader.svelte";
   import PageHead from "../components/PageHead.svelte";
   import TrackList from "../components/TrackList.svelte";
@@ -16,8 +17,11 @@
   const remote = useRemote();
   const { api, actions } = remote;
 
+  const ref = $derived<Ref>(`local:${id}`);
+
   async function load() {
-    const { album, tracks } = await api.libraryAlbum(`local:${id}`);
+    void actions.hearts.ensure();
+    const { album, tracks } = await api.libraryAlbum(ref);
     return { album, rows: tracks.map(fromSummary) };
   }
 
@@ -46,6 +50,8 @@
     {list}
     find={list}
     more={artist ? [{ label: t("menu.goToArtist"), icon: "music", run: () => actions.go(hrefFor(artist)) }] : []}
+    favorite={actions.hearts.albums.has(ref)}
+    onfavorite={() => actions.heart({ kind: "album", ref })}
   >
     {#snippet by()}
       {#each album?.artists ?? [] as link, i (link.ref)}

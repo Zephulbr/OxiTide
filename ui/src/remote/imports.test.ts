@@ -24,6 +24,8 @@ const SHARED = new Set([
   "src/lib/locale.svelte.ts",
   "src/lib/lyrics.ts",
   "src/lib/media.ts",
+  // The icon of an output, the one the PC shows; it imports only the type of an icon's name.
+  "src/lib/deviceIcons.ts",
   // Page links (Explore's genres, moods, decades): which paths are pages, tile hues.
   "src/lib/pageLinks.ts",
   // List-filter text folding ("ac dc" finds AC/DC), shared with the desktop.

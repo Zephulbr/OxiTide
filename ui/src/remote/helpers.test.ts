@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PageItem, RemoteState } from "../lib/api";
-import { fromHistory, fromPageItem, fromTrack, toPageInput, toQueueItem } from "./convert";
+import type { PageItem, QueueItem, RemoteState } from "../lib/api";
+import { fromHistory, fromPageItem, fromQueueItem, fromTrack, toPageInput, toQueueItem } from "./convert";
 import { clock, nextRepeat, qualityBadges } from "./nowPlaying";
 import { QUEUE_PAGE, QueueCache } from "./queueCache";
 import { dropIndex, rowOnScreen, scrollTopFor, visibleRange } from "./queueDrag";
@@ -149,7 +149,31 @@ describe("conversions", () => {
       album: "B",
       duration_secs: 200,
       cover: `tidal:${COVER}`,
+      artist_refs: [{ ref: "tidal:5", name: "A" }],
+      album_id: "tidal:9",
     });
+  });
+
+  it("keeps the links of a queue's row, to TIDAL and to the PC's files", () => {
+    const row = (artist: QueueItem["track_id"], album: QueueItem["track_id"]): QueueItem => ({
+      track_id: "local:t1",
+      title: "T",
+      artist: "A",
+      album: "B",
+      duration_secs: 200,
+      cover: null,
+      artist_refs: [{ ref: artist, name: "A" }],
+      album_id: album,
+    });
+    expect(fromQueueItem(row("tidal:5", "tidal:9"))).toMatchObject({
+      albumRoute: { name: "album", id: 9 },
+      artistRoute: { name: "artist", id: 5 },
+    });
+    expect(fromQueueItem(row("local:band1", "local:rec1"))).toMatchObject({
+      albumRoute: { name: "local-album", id: "rec1" },
+      artistRoute: { name: "local-artist", id: "band1" },
+    });
+    expect(toQueueItem(fromQueueItem(row("local:band1", "local:rec1")))).toEqual(row("local:band1", "local:rec1"));
   });
 
   it("plays feed tracks through their own payload", () => {

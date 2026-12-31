@@ -36,7 +36,9 @@ const onTheSide = (): FakeApi => ({
   getHistoryPage: async (offset: number, limit: number) => ({ items: [], total: 0, offset, limit }),
   libraryTracks: async () => ({ items: [], total: 0 }),
   getFavoriteIds: async () => ({ tracks: [], albums: [], artists: [], playlists: [] }),
+  getFavoriteRefs: async () => ({ tracks: [], albums: [], artists: [] }),
   getCollectionItems: async () => [],
+  oxitidePlaylists: async () => [],
 });
 
 export function fakeRemote(api: FakeApi = {}, list: readonly SourceInfo[] | null = [TIDAL]): Remote {
@@ -49,7 +51,8 @@ export function fakeRemote(api: FakeApi = {}, list: readonly SourceInfo[] | null
   const sources = new Sources(full);
   sources.list = list;
   sources.asked = true;
-  return { api: full, store, actions: new RemoteActions(full), sources, search: new Search(full, sources), keys: new Keys() };
+  const actions = new RemoteActions(full, sources);
+  return { api: full, store, actions, sources, search: new Search(full, sources), keys: new Keys() };
 }
 
 /// A page and its keys at the bottom, under a fake PC with these sources.

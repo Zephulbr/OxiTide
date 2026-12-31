@@ -24,6 +24,7 @@
     list = null,
     find = null,
     second,
+    hearted = null,
     more = [],
     favorite = null,
     onfavorite,
@@ -46,6 +47,8 @@
     find?: Findable | null;
     /// What stands where Shuffle is otherwise.
     second?: PageKeys["second"];
+    /// The key that leaves only the hearted ones.
+    hearted?: PageKeys["hearted"];
     /// More for the menu.
     more?: SheetItem[];
     /// `null` hides the heart (no favorites for this kind).
@@ -109,6 +112,9 @@
     },
     get second() {
       return second;
+    },
+    get hearted() {
+      return hearted;
     },
     get find() {
       return find;

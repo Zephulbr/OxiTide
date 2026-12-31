@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ARTIST_PICTURE_SIZE } from "../../lib/artwork";
+  import type { Ref } from "../../lib/refs";
   import Loader from "../components/Loader.svelte";
   import PageHead from "../components/PageHead.svelte";
   import Shelf from "../components/Shelf.svelte";
@@ -14,16 +15,18 @@
   /// `id` is the part of the ref after `local:`.
   let { id, seed = null }: { id: string; seed?: Seed | null } = $props();
   const remote = useRemote();
-  const { api } = remote;
+  const { api, actions } = remote;
+  const ref = $derived<Ref>(`local:${id}`);
 
   async function load() {
+    void actions.hearts.ensure();
     const paged = new PagedTracks(
       (offset, limit) =>
-        api.libraryTracks({ sort: "album", direction: "ascending", artist: `local:${id}`, page: { offset, limit } }),
+        api.libraryTracks({ sort: "album", direction: "ascending", artist: ref, page: { offset, limit } }),
       fromSummary,
     );
     // Without them the page still has its albums.
-    const [detail] = await Promise.all([api.libraryArtist(`local:${id}`), paged.first().catch(() => {})]);
+    const [detail] = await Promise.all([api.libraryArtist(ref), paged.first().catch(() => {})]);
     return { ...detail, paged };
   }
 
@@ -34,7 +37,15 @@
 <div class="page">
   <!-- A picture looked up on TIDAL (V2-D44) lacks 480 or 640 by its family; 750 is one both families have, and one of
        the PC's Local cover steps too. -->
-  <PageHead look="picture" {seed} title={found?.artist.name ?? ""} image={art(found?.artist.art, ARTIST_PICTURE_SIZE)} {list} />
+  <PageHead
+    look="picture"
+    {seed}
+    title={found?.artist.name ?? ""}
+    image={art(found?.artist.art, ARTIST_PICTURE_SIZE)}
+    {list}
+    favorite={actions.hearts.artists.has(ref)}
+    onfavorite={() => actions.heart({ kind: "artist", ref })}
+  />
   <Loader {load} key={id} bind:value={found}>
     {#snippet children({ albums })}
       {#if albums.length === 0}
