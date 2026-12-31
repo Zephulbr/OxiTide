@@ -219,6 +219,32 @@ async function run(browser, width, height, dir) {
     now = await until((s) => s.shut);
     check("pulled down, it goes back", now.shut);
     await sleep(300);
+
+    // The player is pulled down from anywhere, but on the big cover up and down is the volume.
+    const spot = (selector) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (const [what, selector] of [["title", ".player .titles"], ["times", ".player .times"], ["play key", ".player .transport .play"]]) {
+      await page.tap(middle((await look()).words));
+      await until((s) => s.open);
+      await sleep(250);
+      was = asked("play_pause");
+      const start = await spot(selector);
+      await page.drag(start, [start[0], Math.min(height - 4, start[1] + height * 0.3)], 160, 0);
+      now = await until((s) => s.shut);
+      check(`a finger down on the ${what} closes it`, now.shut);
+      check("and presses nothing", asked("play_pause") === was);
+      await sleep(300);
+    }
+    await page.tap(middle((await look()).words));
+    await until((s) => s.open);
+    await sleep(250);
+    was = asked("set_volume");
+    const big = await spot(".player .stage");
+    await page.drag(big, [big[0], big[1] + 90], 200, 0);
+    check("a finger down on the big cover is the volume", await past("set_volume", was));
+    check("and leaves the player open", (await look()).open);
+    await page.eval("history.back()");
+    await until((s) => s.shut);
+    await sleep(300);
     now = await look();
     await page.drag(middle(now.words), [middle(now.words)[0], middle(now.words)[1] - 50], 300, 200);
     await sleep(600);

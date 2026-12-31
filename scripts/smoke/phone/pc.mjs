@@ -3,9 +3,11 @@
 // this server only.
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--no-tidal] [--local] [--empty] [--slow <ms>]
+//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--no-tidal] [--local] [--empty] [--slow <ms>]
 //
 // --lan        also answers phones on the same network (private addresses only); without it, this computer alone
+// --measure    the page scrolls by itself for a minute and says how evenly (measure.js); the result is printed, and
+//              added to phone-measured.jsonl in the temporary folder
 // --no-tidal   TIDAL is signed out as a source
 // --local      a Local library is there too
 // --empty      nothing plays and the queue is empty
@@ -13,12 +15,14 @@
 
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { networkInterfaces } from "node:os";
+import { appendFile, readFile } from "node:fs/promises";
+import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { hue, paint, pale, rgb } from "./covers.mjs";
 
-const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../ui/dist");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DIST = path.join(HERE, "../../../ui/dist");
 const PRIVATE = /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|^::1$/;
 const TYPES = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".png": "image/png" };
 /// The PC's own (`PAGE_CSP` in remote/server.rs) without TIDAL's picture servers.
@@ -138,36 +142,9 @@ const explore = [
   shelf("Rising", "ARTIST_LIST", artists.map(artistItem)),
 ];
 
-/* ---- Drawn covers ---- */
+/* ---- What the PC finds in a cover ---- */
 
-const hue = (n) => (n * 137.5) % 360;
-const pale = (n) => n % 5 === 3;
-
-function draw(n) {
-  const h = hue(n);
-  const light = pale(n) ? 78 : 30 + ((n * 13) % 26);
-  const at = (x) => (n * 71 + x * 131) % 320;
-  const shapes = Array.from({ length: 5 }, (_, i) => {
-    const fill = `hsl(${(h + 40 * i) % 360} 70% ${Math.min(92, light + 10 + i * 6)}% / 0.62)`;
-    return i % 2
-      ? `<rect x="${at(i) - 60}" y="${at(i + 9) - 60}" width="${90 + i * 26}" height="${200 - i * 20}" rx="14" fill="${fill}" transform="rotate(${(n * 29 + i * 40) % 90} 160 160)"/>`
-      : `<circle cx="${at(i)}" cy="${at(i + 5)}" r="${46 + i * 17}" fill="${fill}"/>`;
-  }).join("");
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320"><defs><linearGradient id="g" x2="1" y2="1">` +
-    `<stop stop-color="hsl(${h} 60% ${light}%)"/><stop offset="1" stop-color="hsl(${(h + 70) % 360} 65% ${Math.max(10, light - 22)}%)"/>` +
-    `</linearGradient></defs><rect width="320" height="320" fill="url(#g)"/>${shapes}</svg>`
-  );
-}
-
-function hex(h, s, l) {
-  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
-  const f = (n) => {
-    const k = (n + h / 30) % 12;
-    return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0");
-  };
-  return `#${f(0)}${f(8)}${f(4)}`;
-}
+const hex = (h, s, l) => `#${rgb(h, s, l).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 
 function palette(ref, theme) {
   const n = artNumber(String(ref).replace(/^local:/, ""));
@@ -185,8 +162,8 @@ function palette(ref, theme) {
 
 /* ---- The PC ---- */
 
-/// `loaded` hears of every time a phone loads the page.
-export function createPc({ tidal = true, local = false, empty = false, slow = 40, loaded = () => {} } = {}) {
+/// `loaded` hears of every time a phone loads the page. With `measured` the page measures itself and that is told.
+export function createPc({ tidal = true, local = false, empty = false, slow = 40, loaded = () => {}, measured = null } = {}) {
   const queueRow = (t) => ({
     track_id: `tidal:${t.id}`, title: t.title, artist: t.artists[0].name, album: t.album.title, duration_secs: t.duration,
     cover: t.album.cover,
@@ -441,6 +418,12 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
       const url = new URL(req.url, "http://pc");
       if (req.method === "POST" && url.pathname === "/api/rpc") return await rpc(req, res);
       if (req.method === "POST" && url.pathname === "/api/pair") return json(res, 200, { ok: true, result: null });
+      if (measured && req.method === "POST" && url.pathname === "/measured") {
+        let body = "";
+        for await (const part of req) if ((body += part).length > 100_000) return end(413);
+        await measured(JSON.parse(body));
+        return end(204);
+      }
       if (req.method !== "GET") return end(405);
       if (url.pathname === "/api/events") {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
@@ -449,12 +432,19 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
         return void res.write(`event: snapshot\nid: ${(eventId += 1)}\ndata: ${JSON.stringify(state())}\n\n`);
       }
       const art = url.pathname.match(/^\/api\/art\/(a[a-z2-7]{26})$/);
-      if (art) return end(200, draw(artNumber(art[1])), { "content-type": "image/svg+xml", "cache-control": "max-age=3600" });
+      if (art) {
+        const size = Math.min(640, Math.max(16, Number(url.searchParams.get("s")) || 320));
+        return end(200, paint(artNumber(art[1]), size), { "content-type": "image/png", "cache-control": "max-age=3600" });
+      }
       if (url.pathname === "/") return end(302, "", { location: "/remote" });
       if (/^\/remote(\.html)?\/?$/.test(url.pathname)) {
-        const page = await readFile(path.join(DIST, "remote.html"));
+        let page = await readFile(path.join(DIST, "remote.html"), "utf8");
+        if (measured) page = page.replace("</body>", '<script src="/measure.js" defer></script></body>');
         loaded();
         return end(200, page, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": CSP });
+      }
+      if (measured && url.pathname === "/measure.js") {
+        return end(200, await readFile(path.join(HERE, "measure.js")), { "content-type": "text/javascript", "cache-control": "no-store" });
       }
       const name = url.pathname.match(/^\/((?:assets\/)?[\w-][\w.-]*)$/)?.[1];
       const type = name && TYPES[path.extname(name)];
@@ -485,6 +475,15 @@ export function createPc({ tidal = true, local = false, empty = false, slow = 40
   };
 }
 
+/// What measure.js found, as a table.
+export function table({ agent, screen, frame, parts }) {
+  const rows = parts.map((p) => [p.name, p.perSecond, `${p.late} %`, `${p.worst} ms`, `${p.work} / ${p.workMost} ms`].map(String));
+  const head = ["", "frames/s", "late", "slowest 1 %", "page's work, usual / most"];
+  const wide = head.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i].length)));
+  const lines = [head, ...rows].map((row) => `  ${row.map((cell, i) => (i ? cell.padStart(wide[i]) : cell.padEnd(wide[i]))).join("   ")}`);
+  return `${agent}\n${screen[0]} x ${screen[1]} at ${screen[2]}, a frame every ${frame} ms\n\n${lines.join("\n")}\n`;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const has = (name) => args.includes(name);
@@ -494,7 +493,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   const loaded = () => console.log(`${new Date().toLocaleTimeString()}  the page was loaded`);
-  const pc = createPc({ tidal: !has("--no-tidal"), local: has("--local"), empty: has("--empty"), slow: value("--slow", 40), loaded });
+  const keep = path.join(tmpdir(), "phone-measured.jsonl");
+  const measured = async (found) => {
+    console.log(`\n${table(found)}\nAdded to ${keep}\n`);
+    await appendFile(keep, `${JSON.stringify({ at: new Date().toISOString(), ...found })}\n`);
+  };
+  const pc = createPc({
+    tidal: !has("--no-tidal"), local: has("--local"), empty: has("--empty"), slow: value("--slow", 40),
+    loaded, measured: has("--measure") ? measured : null,
+  });
   // Not 4190: browsers refuse it, as a mail protocol's port.
   const port = await pc.listen(value("--port", 4180), has("--lan") ? "0.0.0.0" : "127.0.0.1").catch((e) => {
     console.error(e.code === "EADDRINUSE" ? "That port is taken. Try another with --port." : e.message);
