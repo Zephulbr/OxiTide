@@ -6,8 +6,18 @@ import { hrefFor } from "./routes";
 let nav: Nav;
 let stop: () => void;
 
-/// jsdom answers `history.go` and Back in a later task, as a browser does.
-const settle = () => new Promise((done) => setTimeout(done, 30));
+/// jsdom answers `history.go` and Back in a later task, as a browser does. An answer can bring the next step in line, so
+/// this waits until none has come for a while.
+const settle = async () => {
+  let answers = 0;
+  const count = () => (answers += 1);
+  window.addEventListener("popstate", count);
+  for (let seen = -1; seen !== answers; ) {
+    seen = answers;
+    await new Promise((done) => setTimeout(done, 30));
+  }
+  window.removeEventListener("popstate", count);
+};
 const back = async () => {
   history.back();
   await settle();
