@@ -3,12 +3,14 @@
 // this server only.
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--no-tidal] [--no-local] [--empty] [--sleeve]
+//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--tune] [--no-tidal] [--no-local] [--empty] [--sleeve]
 //                                     [--fixed] [--slow <ms>]
 //
 // --lan        also answers phones on the same network (private addresses only); without it, this computer alone
 // --measure    the page scrolls by itself for a minute and says how evenly (measure.js); the result is printed, and
 //              added to phone-measured.jsonl in the temporary folder
+// --tune       the page is light, whatever the phone is set to, and has sliders for that look (tune.js); where they stand
+//              is printed, and kept in phone-tuned.json in the temporary folder
 // --no-tidal   TIDAL is signed out as a source
 // --no-local   there is no Local library
 // --empty      nothing plays and the queue is empty
@@ -18,11 +20,11 @@
 
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { hue, paint, pale, rgb } from "./covers.mjs";
+import { BLACK, hue, luminance, measure, paint, plain, rgb, WHITE } from "./covers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(HERE, "../../../ui/dist");
@@ -65,11 +67,13 @@ function artId(n) {
 const artNumber = (id) => [...id.slice(1)].reduceRight((sum, c) => sum * 32 + B32.indexOf(c), 0) % 1000;
 const cover = (n) => `local:${artId(n)}`;
 
+/// Two albums in the queue have a plain sleeve: skip on from the first song to see them.
+const PLAIN = { 2: WHITE, 4: BLACK };
 const albums = ALBUMS.map((title, i) => ({
   id: 100 + i,
   title,
   artists: [{ id: 1 + (i % ARTISTS.length), name: ARTISTS[i % ARTISTS.length] }],
-  cover: cover(i),
+  cover: cover(PLAIN[i] ?? i),
   numberOfTracks: 9,
   duration: 9 * 214,
   releaseDate: `${2004 + ((i * 7) % 22)}-03-14`,
@@ -216,19 +220,31 @@ const explore = [
 
 /* ---- What the PC finds in a cover ---- */
 
-const hex = (h, s, l) => `#${rgb(h, s, l).map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+const coded = (color) => `#${color.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+const hex = (h, s, l) => coded(rgb(h, s, l));
 
 function palette(ref, theme) {
   const n = artNumber(String(ref).replace(/^local:/, ""));
   const h = hue(n);
   const dark = theme !== "light";
+  const { mean, ceiling } = measure(n, dark);
+  const ink = plain(n) && (dark ? "#f3efea" : "#302c28");
+  /// As light or as dark as it has to be to be read on that end (`fit_contrast`).
+  const fit = (turn, s, l) => {
+    const reads = (at) => {
+      const [one, two] = [luminance(rgb(turn, s, at)) + 0.05, ceiling + 0.05];
+      return Math.max(one, two) / Math.min(one, two) >= (dark ? 4.5 : 5.5);
+    };
+    while (l > 0 && l < 100 && !reads(l)) l += dark ? 1 : -1;
+    return ink || hex(turn, s, l);
+  };
   return {
-    primary: hex(h, 70, dark ? 72 : 34),
+    primary: fit(h, 70, dark ? 72 : 34),
     on_primary: dark ? "#141210" : "#ffffff",
-    secondary: hex((h + 40) % 360, 45, dark ? 66 : 40),
-    tertiary: hex((h + 80) % 360, 50, dark ? 70 : 38),
-    backdrop: hex(h, 40, dark ? 12 : 92),
-    ceiling_l: pale(n) ? 0.96 : 0.7,
+    secondary: ink || hex((h + 40) % 360, 45, dark ? 66 : 40),
+    tertiary: fit((h + 80) % 360, 50, dark ? 70 : 38),
+    backdrop: coded(mean),
+    ceiling_l: ceiling,
   };
 }
 
@@ -237,8 +253,9 @@ function palette(ref, theme) {
 /// An answer that says why not, as the PC words it: a code and a message.
 class Refused extends Error {}
 
-/// `loaded` hears of every time a phone loads the page. With `measured` the page measures itself and that is told.
-export function createPc({ tidal = true, local = false, empty = false, sleeve = false, fixed = false, slow = 40, loaded = () => {}, measured = null } = {}) {
+/// `loaded` hears of every time a phone loads the page. With `measured` the page measures itself and that is told; with
+/// `tuned` it has sliders, and where they stand is told.
+export function createPc({ tidal = true, local = false, empty = false, sleeve = false, fixed = false, slow = 40, loaded = () => {}, measured = null, tuned = null } = {}) {
   const queueRow = (t) => ({
     track_id: `tidal:${t.id}`, title: t.title, artist: t.artists[0].name, album: t.album.title, duration_secs: t.duration,
     cover: t.album.cover,
@@ -639,10 +656,11 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       const url = new URL(req.url, "http://pc");
       if (req.method === "POST" && url.pathname === "/api/rpc") return await rpc(req, res);
       if (req.method === "POST" && url.pathname === "/api/pair") return json(res, 200, { ok: true, result: null });
-      if (measured && req.method === "POST" && url.pathname === "/measured") {
+      const told = req.method === "POST" && { "/measured": measured, "/tuned": tuned }[url.pathname];
+      if (told) {
         let body = "";
         for await (const part of req) if ((body += part).length > 100_000) return end(413);
-        await measured(JSON.parse(body));
+        await told(JSON.parse(body));
         return end(204);
       }
       if (req.method !== "GET") return end(405);
@@ -661,11 +679,12 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       if (/^\/remote(\.html)?\/?$/.test(url.pathname)) {
         let page = await readFile(path.join(DIST, "remote.html"), "utf8");
         if (measured) page = page.replace("</body>", '<script src="/measure.js" defer></script></body>');
+        if (tuned) page = page.replace("<head>", '<head><script src="/tune.js"></script>');
         loaded();
         return end(200, page, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": CSP });
       }
-      if (measured && url.pathname === "/measure.js") {
-        return end(200, await readFile(path.join(HERE, "measure.js")), { "content-type": "text/javascript", "cache-control": "no-store" });
+      if ((measured && url.pathname === "/measure.js") || (tuned && url.pathname === "/tune.js")) {
+        return end(200, await readFile(path.join(HERE, url.pathname.slice(1))), { "content-type": "text/javascript", "cache-control": "no-store" });
       }
       const name = url.pathname.match(/^\/((?:assets\/)?[\w-][\w.-]*)$/)?.[1];
       const type = name && TYPES[path.extname(name)];
@@ -728,10 +747,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(`\n${table(found)}\nAdded to ${keep}\n`);
     await appendFile(keep, `${JSON.stringify({ at: new Date().toISOString(), ...found })}\n`);
   };
+  const tuned = async (at) => {
+    console.log(`${new Date().toLocaleTimeString()}  ${Object.entries(at).map(([name, value]) => `${name} ${value}`).join("   ")}`);
+    await writeFile(path.join(tmpdir(), "phone-tuned.json"), JSON.stringify(at));
+  };
   const pc = createPc({
     tidal: !has("--no-tidal"), local: !has("--no-local"), empty: has("--empty"), sleeve: has("--sleeve"), fixed: has("--fixed"),
     slow: value("--slow", 40),
-    loaded, measured: has("--measure") ? measured : null,
+    loaded, measured: has("--measure") ? measured : null, tuned: has("--tune") ? tuned : null,
   });
   // Not 4190: browsers refuse it, as a mail protocol's port.
   const port = await pc.listen(value("--port", 4180), has("--lan") ? "0.0.0.0" : "127.0.0.1").catch((e) => {

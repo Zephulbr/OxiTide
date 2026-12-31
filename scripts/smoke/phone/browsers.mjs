@@ -30,7 +30,8 @@ export const find = (name) => PLACES[name].find((file) => file && existsSync(fil
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/// A line to the browser: numbered requests, their answers, and events.
+/// A line to the browser: numbered requests, their answers, and events. When the browser dies, whatever still waits for
+/// an answer fails, and so does whatever is asked after it.
 async function connect(url, onEvent) {
   const ws = new WebSocket(url);
   await new Promise((resolve, reject) => {
@@ -47,9 +48,14 @@ async function connect(url, onEvent) {
     if (data.error) asked.reject(new Error(`${asked.method}: ${data.message ?? data.error.message ?? data.error}`));
     else asked.resolve(data.result);
   };
+  ws.onclose = () => {
+    for (const asked of waiting.values()) asked.reject(new Error(`${asked.method}: the browser is gone`));
+    waiting.clear();
+  };
   return {
     send: (method, params = {}) =>
       new Promise((resolve, reject) => {
+        if (ws.readyState !== WebSocket.OPEN) return reject(new Error(`${method}: the browser is gone`));
         waiting.set((id += 1), { resolve, reject, method });
         ws.send(JSON.stringify({ id, method, params }));
       }),
