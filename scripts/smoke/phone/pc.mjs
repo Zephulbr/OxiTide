@@ -3,7 +3,7 @@
 // this server only.
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/pc.mjs [--port 4190] [--lan] [--no-tidal] [--local] [--empty] [--slow <ms>]
+//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--no-tidal] [--local] [--empty] [--slow <ms>]
 //
 // --lan        also answers phones on the same network (private addresses only); without it, this computer alone
 // --no-tidal   TIDAL is signed out as a source
@@ -495,7 +495,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const loaded = () => console.log(`${new Date().toLocaleTimeString()}  the page was loaded`);
   const pc = createPc({ tidal: !has("--no-tidal"), local: has("--local"), empty: has("--empty"), slow: value("--slow", 40), loaded });
-  const port = await pc.listen(value("--port", 4190), has("--lan") ? "0.0.0.0" : "127.0.0.1").catch((e) => {
+  // Not 4190: browsers refuse it, as a mail protocol's port.
+  const port = await pc.listen(value("--port", 4180), has("--lan") ? "0.0.0.0" : "127.0.0.1").catch((e) => {
     console.error(e.code === "EADDRINUSE" ? "That port is taken. Try another with --port." : e.message);
     process.exit(1);
   });
