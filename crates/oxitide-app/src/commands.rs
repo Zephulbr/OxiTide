@@ -2702,6 +2702,11 @@ pub(crate) fn build_player(
             .autoplay
             .on_event(&event, &autoplay_handle);
     });
+    // The sleep timer (RM2-D28): the end of the track, and the end of the queue.
+    let sleep_handle = app.clone();
+    relay.add(move |event| {
+        crate::sleep_timer::on_event(&sleep_handle.state::<AppState>(), &event);
+    });
     // Phone remote (Track 11): a no-op unless the remote is on and a phone
     // is connected.
     let remote_handle = app.clone();
@@ -5694,9 +5699,27 @@ pub fn set_beat_tracking(state: State<'_, AppState>, enabled: bool) -> Result<()
     Ok(())
 }
 
-/// The end-of-track sleep timer needs every position tick, including while
-/// the window is hidden (`position_feed`). Not persisted: a restart disarms
-/// the timer.
+/// The sleep timer as it is now (RM2-D28); `sleep_timer` says when it changes.
+#[tauri::command(async)]
+pub fn get_sleep_timer(state: State<'_, AppState>) -> crate::sleep_timer::SleepTimerDto {
+    state.sleep.dto()
+}
+
+/// Set the sleep timer: `{ minutes }`, `{ endOfTrack: true }`, or neither to turn
+/// it off. Answers what it is then: over an empty queue it stays off.
+#[tauri::command]
+pub fn set_sleep_timer(
+    state: State<'_, AppState>,
+    minutes: Option<u32>,
+    end_of_track: Option<bool>,
+) -> Result<crate::sleep_timer::SleepTimerDto, String> {
+    let request = crate::sleep_timer::SleepRequest::from_args(minutes, end_of_track)?;
+    crate::sleep_timer::set(&state, request)
+}
+
+/// An update that waits for the end of the track needs every position tick,
+/// including while the window is hidden (`position_feed`). Not persisted: a
+/// restart ends the wait.
 #[tauri::command]
 pub fn set_position_feed_live(app: tauri::AppHandle, live: bool) {
     crate::position_feed::set_live(&app, live);
@@ -6532,8 +6555,11 @@ mod tests {
         // An atomic store plus one engine call; ordered with CatJam's mount
         // and unmount so a quick remount cannot end with tracking off.
         "set_beat_tracking",
-        // An atomic store, ordered with the sleep timer's arm and cancel.
+        // An atomic store, ordered with an update's wait for the end of the track.
         "set_position_feed_live",
+        // Playback: set and turned off in the order the user did it, and in the last
+        // seconds of a track it starts the fade itself. One short lock.
+        "set_sleep_timer",
         "set_hover_panels",
         "set_row_separators",
         "set_sidebar_record_size",

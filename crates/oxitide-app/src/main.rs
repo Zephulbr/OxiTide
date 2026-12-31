@@ -49,6 +49,7 @@ mod scheme;
 mod scrobble;
 mod session;
 mod shell_text;
+mod sleep_timer;
 mod sources;
 mod state;
 mod system_clock;
@@ -852,6 +853,8 @@ fn main() {
             commands::set_catjam_scale,
             commands::set_beat_tracking,
             commands::set_position_feed_live,
+            commands::get_sleep_timer,
+            commands::set_sleep_timer,
             commands::set_hover_panels,
             commands::set_row_separators,
             commands::set_sidebar_record_size,

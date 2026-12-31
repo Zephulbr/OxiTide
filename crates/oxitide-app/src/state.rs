@@ -106,6 +106,8 @@ pub struct AppState {
     pub invites: InviteCache,
     /// Keeps the queue going with similar tracks (`[playback] autoplay`).
     pub autoplay: crate::autoplay::Autoplay,
+    /// The sleep timer, one for the PC and every phone (RM2-D28).
+    pub sleep: crate::sleep_timer::SleepTimer,
     /// What each output device can play (the picker's "Up to …" line).
     pub device_caps: crate::device_caps::DeviceCapsStore,
     /// The real formats of TIDAL tracks played here (UP-D4), for detailed
@@ -450,6 +452,12 @@ impl AppState {
         *self.handle.lock().unwrap() = Some(handle);
     }
 
+    /// The app, for work that outlives the call that starts it. `None` only
+    /// before startup wiring.
+    pub fn app_handle(&self) -> Option<AppHandle> {
+        self.handle.lock().unwrap().clone()
+    }
+
     #[allow(dead_code)]
     pub fn session_expired(&self) -> bool {
         self.session_expired.load(Ordering::SeqCst)
@@ -534,6 +542,13 @@ impl AppState {
         }
         if let Some(remote) = self.remote() {
             remote.favorite_changed(change);
+        }
+    }
+
+    /// The sleep timer was set, turned off, or is over: tell the desktop UI.
+    pub fn sleep_timer_changed(&self) {
+        if let Some(handle) = self.app_handle() {
+            let _ = handle.emit(crate::sleep_timer::SLEEP_TIMER_EVENT, self.sleep.dto());
         }
     }
 

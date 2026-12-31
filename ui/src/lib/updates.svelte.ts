@@ -285,7 +285,7 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
     if (phase === "scheduled") phase = "ready";
   }
 
-  /// Fed from the player's position ticks, like the sleep timer. Pausing
+  /// Fed from the player's position ticks. Pausing
   /// keeps it armed; it fires on the track's last seconds.
   function observe(positionMs: number, durationMs: number, playing: boolean, leadMs = 0) {
     if (phase !== "scheduled" || fired || !playing) return;

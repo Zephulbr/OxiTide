@@ -9,9 +9,10 @@
 //! CatJam's `beat` clock is held the same way: only the cat reads it, and the
 //! newest clock is all it needs on return.
 //!
-//! The end-of-track sleep timer is the one hidden consumer: it watches the
-//! ticks for the last seconds of a track. While it is armed the UI turns the
-//! feed live (`set_position_feed_live`) and every event is sent as before.
+//! An update set to install after this track is the one hidden consumer: it
+//! watches the ticks for the last seconds of a track. While it waits the UI
+//! turns the feed live (`set_position_feed_live`) and every event is sent as
+//! before. (The sleep timer needs none of this: it is not in the UI.)
 //!
 //! Visibility comes from `webview_idle` (Windows only); elsewhere the window
 //! never counts as hidden and every tick is sent.
@@ -120,7 +121,8 @@ pub fn window_hidden() -> bool {
     FEED.hidden.load(Ordering::SeqCst)
 }
 
-/// The UI needs every tick even while hidden (end-of-track sleep timer).
+/// The UI needs every tick even while hidden (an update that waits for the end
+/// of the track).
 pub fn set_live(app: &tauri::AppHandle, live: bool) {
     FEED.live.store(live, Ordering::SeqCst);
     if live {

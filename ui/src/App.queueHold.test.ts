@@ -30,6 +30,7 @@ const PAGE_WIDTH = 1000;
 const ANSWERS: Record<string, unknown> = {
   auth_restore: true,
   get_perf_snapshot: { active: false },
+  get_sleep_timer: { mode: "off", minutes: null, leftMs: null },
   get_save_for_later_ids: { tracks: [], albums: [], artists: [], playlists: [], mixes: [], videos: 0 },
 };
 

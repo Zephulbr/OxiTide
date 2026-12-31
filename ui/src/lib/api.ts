@@ -931,6 +931,15 @@ export interface RemoteCastDevice {
 export interface FavoriteChange { kind: "track" | "album" | "artist"; id: Ref; favorite: boolean }
 export const FAVORITE_CHANGED_EVENT = "favorite_changed";
 
+/// The app's one sleep timer (`sleep_timer.rs`, RM2-D28); the event carries it whenever it changes. `leftMs` is
+/// what was left when it was sent.
+export const SLEEP_TIMER_EVENT = "sleep_timer";
+export interface SleepTimerDto {
+  mode: "off" | "duration" | "endOfTrack";
+  minutes: number | null;
+  leftMs: number | null;
+}
+
 /* Sources (V2-D2 / V2-D25 / V2-D36). These mirror `oxitide_core`'s pinned JSON
    (`crates/oxitide-core/src/source.rs`): snake_case, `message` omitted when
    absent. Nothing renders them yet (M4). */
@@ -2359,7 +2368,11 @@ export const api = {
   /// Interface zoom (80–150 %, steps of 10); returns the stored value.
   setZoom: (percent: number) => invoke<number>("set_zoom", { percent }),
   setBeatTracking: (enabled: boolean) => invoke<void>("set_beat_tracking", { enabled }),
-  /// Position ticks keep reaching the hidden window (end-of-track sleep timer).
+  getSleepTimer: () => invoke<SleepTimerDto>("get_sleep_timer"),
+  /// Minutes, the end of the track, or neither to turn it off.
+  setSleepTimer: (request: { minutes?: number; endOfTrack?: boolean }) =>
+    invoke<SleepTimerDto>("set_sleep_timer", { ...request }),
+  /// Position ticks keep reaching the hidden window (an update that waits for the end of the track).
   setPositionFeedLive: (live: boolean) => invoke<void>("set_position_feed_live", { live }),
   setHoverPanels: (enabled: boolean) => invoke<void>("set_hover_panels", { enabled }),
   setRowSeparators: (enabled: boolean) => invoke<void>("set_row_separators", { enabled }),

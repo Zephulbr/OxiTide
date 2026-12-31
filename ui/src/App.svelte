@@ -144,9 +144,8 @@
   }
   const toasts = createToasts();
   const player = createPlayer(toasts);
-  const sleepTimer = createSleepTimer((fadeMs) => {
-    api.fadeAndPause(fadeMs).catch((e) => toasts.show(errorMessage(e), { severity: "error" }));
-  });
+  const sleepTimer = createSleepTimer((e) => toasts.show(errorMessage(e), { severity: "error" }));
+  $effect(() => sleepTimer.start());
   createDynamicColor(player);
   createLamp(player);
   const mini = createMini(toasts);
@@ -476,19 +475,8 @@
     }
   });
 
-  // The sleep timer rides the same 500 ms position ticks as the seek bar;
-  // end-of-track mode fires once the last five seconds begin.
-  $effect(() => {
-    sleepTimer.observe(
-      player.state.position_ms,
-      player.state.duration_ms,
-      player.state.playing,
-      player.state.queue.length,
-      player.state.crossfade_ms,
-    );
-  });
-
-  // An update set to install "after this track" rides the same ticks.
+  // An update set to install "after this track" rides the same 500 ms
+  // position ticks as the seek bar.
   $effect(() => {
     updates.observe(
       player.state.position_ms,
@@ -498,11 +486,10 @@
     );
   });
 
-  // Hidden to the tray the app holds position ticks back; end-of-track mode
-  // and an update waiting for the track's end need them, so they keep them
-  // coming while armed.
+  // Hidden to the tray the app holds position ticks back; an update waiting
+  // for the track's end needs them, so it keeps them coming meanwhile.
   $effect(() => {
-    const live = sleepTimer.mode === "end-of-track" || updates.phase === "scheduled";
+    const live = updates.phase === "scheduled";
     void api.setPositionFeedLive(live).catch(() => {});
   });
 

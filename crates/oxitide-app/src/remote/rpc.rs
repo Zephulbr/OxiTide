@@ -1290,6 +1290,8 @@ mod tests {
         "set_zoom",
         "set_beat_tracking",
         "set_position_feed_live",
+        "get_sleep_timer",
+        "set_sleep_timer",
         "set_hover_panels",
         "set_row_separators",
         "set_sidebar_record_size",

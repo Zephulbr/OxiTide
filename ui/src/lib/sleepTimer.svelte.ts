@@ -1,10 +1,14 @@
-/// How long the sleep timer fades before pausing (spec §6.2).
+import { listen } from "@tauri-apps/api/event";
+import { api, SLEEP_TIMER_EVENT, type SleepTimerDto } from "./api";
+
+/// How long an end-of-track action fades before pausing (spec §6.2).
 export const SLEEP_FADE_MS = 5000;
 
-/// Whether an end-of-track action (the sleep timer, an update set to install
-/// "after this track") should start its fade now: once the fade plus the
-/// crossfade lead is all that is left. The engine stops crossfading once the
-/// fade starts, so firing a lead early keeps the fade on this track.
+/// Whether an update set to install "after this track" should start its fade
+/// now: once the fade plus the crossfade lead is all that is left. The engine
+/// stops crossfading once the fade starts, so firing a lead early keeps the
+/// fade on this track. The sleep timer's own rule is the same one, in
+/// `sleep_timer.rs`.
 export function endOfTrackDue(positionMs: number, durationMs: number, leadMs = 0): boolean {
   if (durationMs === 0) return false;
   const remaining = durationMs - positionMs;
@@ -13,6 +17,8 @@ export function endOfTrackDue(positionMs: number, durationMs: number, leadMs = 0
 
 export type SleepTimerMode = "off" | "duration" | "end-of-track";
 
+/// The app's one sleep timer as this window shows it. It runs in the app
+/// itself (`sleep_timer.rs`), where a phone can set it too.
 export interface SleepTimer {
   readonly mode: SleepTimerMode;
   /// The armed duration in minutes (menu selection state); null otherwise.
@@ -22,103 +28,108 @@ export interface SleepTimer {
   armMinutes(minutes: number): void;
   armEndOfTrack(): void;
   cancel(): void;
-  /// Fed from the player's 500 ms position ticks; fires end-of-track mode when
-  /// five seconds remain, and disarms when the queue is over. `leadMs` is the
-  /// crossfade length: a crossfading track hands over that much before its end.
-  observe(
-    positionMs: number,
-    durationMs: number,
-    playing: boolean,
-    queueLength: number,
-    leadMs?: number,
-  ): void;
+  /// Reads the timer and follows it until the returned function is called.
+  start(): () => void;
 }
 
-/// The sleep timer is in-memory only (QoL-D4): a restart disarms it. `fire`
-/// is called exactly once per armed timer with the fade length.
-export function createSleepTimer(fire: (fadeMs: number) => void): SleepTimer {
-  let mode = $state<SleepTimerMode>("off");
-  let totalMinutes = $state<number | null>(null);
+export interface SleepTimerDeps {
+  load(): Promise<SleepTimerDto>;
+  set(request: { minutes?: number; endOfTrack?: boolean }): Promise<SleepTimerDto>;
+  listen(handler: (timer: SleepTimerDto) => void): Promise<() => void>;
+}
+
+const defaultDeps: SleepTimerDeps = {
+  load: () => api.getSleepTimer(),
+  set: (request) => api.setSleepTimer(request),
+  listen: (handler) => listen<SleepTimerDto>(SLEEP_TIMER_EVENT, (event) => handler(event.payload)),
+};
+
+const OFF: SleepTimerDto = { mode: "off", minutes: null, leftMs: null };
+
+/// `failed` hears why the timer could not be set.
+export function createSleepTimer(
+  failed: (error: unknown) => void,
+  deps: SleepTimerDeps = defaultDeps,
+): SleepTimer {
+  let timer = $state.raw<SleepTimerDto>(OFF);
   let nowMs = $state(Date.now());
   let endsAt = 0;
   let ticker: ReturnType<typeof setInterval> | null = null;
+  /// Counts what was heard, so an older answer never replaces a newer one.
+  let heard = 0;
 
-  function stopTicker() {
-    if (ticker !== null) {
-      clearInterval(ticker);
-      ticker = null;
-    }
-  }
-
-  function fireOnce() {
-    if (mode === "off") return;
-    mode = "off";
-    totalMinutes = null;
-    stopTicker();
-    fire(SLEEP_FADE_MS);
-  }
-
-  function armMinutes(minutes: number) {
-    const rounded = Math.round(minutes);
-    if (!Number.isFinite(rounded) || rounded < 1) return;
-    totalMinutes = rounded;
+  function show(next: SleepTimerDto) {
+    heard += 1;
+    timer = next;
     nowMs = Date.now();
-    endsAt = nowMs + rounded * 60_000;
-    mode = "duration";
-    stopTicker();
-    ticker = setInterval(() => {
-      nowMs = Date.now();
-      if (mode === "duration" && nowMs >= endsAt) fireOnce();
-    }, 500);
+    endsAt = nowMs + (next.leftMs ?? 0);
+    if (ticker !== null) clearInterval(ticker);
+    // Only the countdown: the app fades and pauses, and says so.
+    ticker = next.mode === "duration" ? setInterval(() => (nowMs = Date.now()), 500) : null;
   }
 
-  function armEndOfTrack() {
-    stopTicker();
-    totalMinutes = null;
-    mode = "end-of-track";
-  }
-
-  function cancel() {
-    stopTicker();
-    mode = "off";
-    totalMinutes = null;
-  }
-
-  function observe(
-    positionMs: number,
-    durationMs: number,
-    playing: boolean,
-    queueLength: number,
-    leadMs = 0,
-  ) {
-    if (mode === "off") return;
-    if (queueLength === 0) {
-      cancel();
-      return;
+  async function set(request: { minutes?: number; endOfTrack?: boolean }, expected: SleepTimerDto) {
+    const before = timer;
+    show(expected);
+    const mine = heard;
+    try {
+      const answer = await deps.set(request);
+      if (heard === mine) show(answer);
+    } catch (error) {
+      if (heard === mine) show(before.mode === "duration" ? OFF : before);
+      failed(error);
+      read();
     }
-    if (!playing && durationMs > 0 && positionMs + 500 >= durationMs) {
-      // The queue reached its natural end; nothing left to sleep through. The
-      // last position tick can lag the duration by up to 500 ms.
-      cancel();
-      return;
-    }
-    if (mode !== "end-of-track" || !playing) return;
-    if (endOfTrackDue(positionMs, durationMs, leadMs)) fireOnce();
+  }
+
+  function read() {
+    const before = heard;
+    deps.load().then(
+      (now) => {
+        if (heard === before) show(now);
+      },
+      () => {},
+    );
   }
 
   return {
     get mode() {
-      return mode;
+      return timer.mode === "endOfTrack" ? "end-of-track" : timer.mode;
     },
     get totalMinutes() {
-      return totalMinutes;
+      return timer.minutes;
     },
     get remainingMs() {
-      return mode === "duration" ? Math.max(0, endsAt - nowMs) : null;
+      return timer.mode === "duration" ? Math.max(0, endsAt - nowMs) : null;
     },
-    armMinutes,
-    armEndOfTrack,
-    cancel,
-    observe,
+    armMinutes(minutes) {
+      const rounded = Math.round(minutes);
+      if (!Number.isFinite(rounded) || rounded < 1) return;
+      void set({ minutes: rounded }, { mode: "duration", minutes: rounded, leftMs: rounded * 60_000 });
+    },
+    armEndOfTrack() {
+      void set({ endOfTrack: true }, { mode: "endOfTrack", minutes: null, leftMs: null });
+    },
+    cancel() {
+      void set({}, OFF);
+    },
+    start() {
+      let stopped = false;
+      let off: (() => void) | null = null;
+      deps.listen(show).then(
+        (unlisten) => {
+          if (stopped) unlisten();
+          else off = unlisten;
+        },
+        () => {},
+      );
+      read();
+      return () => {
+        stopped = true;
+        off?.();
+        if (ticker !== null) clearInterval(ticker);
+        ticker = null;
+      };
+    },
   };
 }
