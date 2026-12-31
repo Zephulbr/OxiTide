@@ -1,20 +1,27 @@
 # Slow song start (issue #136)
 
 - **Date:** 2026-12-30
-- **Status:** **Parts 1 and 2 done** on `fix/slow-song-change`; part 3 waits for the reporter's answer.
+- **Status:** **Parts 1, 2 and 4 done** on `fix/slow-song-change`; part 3 stays open until the reporter has tried a build with part 4.
 - **Report:** songs sometimes take 5 to 10 s to start when changing songs, mostly right after launch or after a while without a change.
 
 ## What we know
 
-The reporter's cause is not confirmed: the report has no log. What fits it best is a new connection to TIDAL that is slow to open. Rate limiting is possible. The length of the playlist is unlikely to matter, unless "Block AI-generated content" is on (it looks up every listed track before playing; read in the code, not timed).
+The reporter answered on 2026-12-30: "Block AI-generated content" is on, and the player shows no message during the wait. That makes the filter the most likely cause (part 4), not yet confirmed by them:
 
-One cause was ours. A song change shared the connection with the old song's segment, which was downloaded to its end, and with the preload of the song after it.
+- Before a play, the app looked up the AI label of every song in the list, 20 per request, one request after the other: 50 requests for 1,000 songs. The player was only told to start afterwards, so it had nothing to show.
+- Past 2,000 known songs, saving the labels also dropped the older ones from memory, so a long list was looked up again on each play.
+- A play also waited for any other lookup under way, such as the rest of a long playlist, even when its own songs were known. That fits "from search".
+
+It does not fully explain "after a while without a change". Their diagnostics (1.2.3, from 16:55 to 22:12 UTC) have no warning about request limits or failed connections, which that version writes, so rate limiting is unlikely. A TIDAL address that never answers leaves no trace in 1.2.3 and is still possible (part 3). The one 403 in it is a stream link that expired during a long break; the app replaced it after one retry.
+
+Another cause was ours too. A song change shared the connection with the old song's segment, which was downloaded to its end, and with the preload of the song after it.
 
 ## What changed
 
 1. Leaving a song stops its downloads inside a segment, and the next song is preloaded only once the current one is heard.
 2. A start that takes over 1 s shows "waiting for network…", and the log says what took the time. "Copy diagnostics" includes that line, without a track id.
 3. **Open:** try TIDAL's other addresses sooner, and respect the wait it asks for when it limits requests. Decide with the reporter's `slow start` lines.
+4. With the AI filter on, a play waits only for the label of the song it starts with, when it is unknown, and at most 1 s. The rest of the queue is checked while it plays, and blocked songs leave it. Two things follow from that: Shuffle picks its first song before the check, so a blocked one can be heard briefly before it is skipped, and rows can leave a long queue in the first seconds.
 
 ## Measured
 
@@ -39,3 +46,6 @@ Not measured: the app itself against TIDAL, and the perf harness (S3 and S4 cove
 - [ ] Let one song run into the next, with crossfade or AutoMix off and on: no gap, and the transition sounds as before.
 - [ ] With AutoMix on, seek to about 20 s before the end: the transition still happens.
 - [ ] After a few song changes the log has one `track … started in … ms` line per song.
+- [ ] With "Block AI-generated content" on, play from the middle of a long playlist not opened before, then another song in it: both start at once.
+- [ ] The same with Shuffle, and with a song from search right after starting a long playlist.
+- [ ] With a song labelled AI further down a list, play the list: it leaves the queue, and the playing song is not interrupted.

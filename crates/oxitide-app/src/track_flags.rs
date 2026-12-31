@@ -2,11 +2,11 @@
 //! DTOs, `ai` fetched from the public OpenAPI, cached in memory and in
 //! `cache/track_flags.json`. Every failure is fail-open (QoL-D11).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::flags::TrackFlags;
@@ -19,6 +19,11 @@ pub const TRACK_FLAGS_VERSION: u32 = 1;
 pub const TRACK_FLAGS_MAX_ENTRIES: usize = 2_000;
 /// Ids per public-OpenAPI request (spec §6.5).
 pub const TRACK_FLAGS_BATCH: usize = 20;
+/// The longest a play waits for the flags of the song it starts with. The UI
+/// uses the same limit (`trackFlags.svelte.ts`).
+pub const START_CHECK: Duration = Duration::from_secs(1);
+/// Ids a sweep looks up and saves at a time, after its first request.
+const SWEEP_BATCH: usize = 5 * TRACK_FLAGS_BATCH;
 
 /// One cached entry. `fetched_at == 0` means no OpenAPI lookup has succeeded
 /// for this id yet (an explicit-only observation), so a later enrich still
@@ -69,52 +74,6 @@ pub fn remap_start(ids: &[u64], kept: &[u64], start: usize) -> usize {
     }
     let before = ids[..start].iter().filter(|id| kept.contains(id)).count();
     before.min(kept.len() - 1)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PruneOutcome {
-    /// Blocked indices, highest first.
-    pub remove: Vec<usize>,
-    /// Current index in the *kept* list; meaningful when `current_removed`.
-    pub new_current: Option<usize>,
-    pub current_removed: bool,
-}
-
-/// Decide how to prune `blocked` items without touching playback unless the
-/// current track itself is blocked (then `new_current` points at the kept
-/// replacement: the next kept item, else the previous one, else `None`).
-pub fn plan_prune(len: usize, current_index: Option<usize>, blocked: &[bool]) -> PruneOutcome {
-    let mut remove: Vec<usize> = blocked
-        .iter()
-        .take(len)
-        .enumerate()
-        .filter(|(_, blocked)| **blocked)
-        .map(|(index, _)| index)
-        .collect();
-    remove.reverse();
-    let current_removed = current_index.is_some_and(|index| blocked.get(index) == Some(&true));
-    let new_current = if current_removed {
-        let current = current_index.unwrap_or(0);
-        let next = (current..len).find(|index| !blocked.get(*index).copied().unwrap_or(false));
-        match next {
-            Some(index) => Some(kept_before(blocked, index)),
-            None => (0..current)
-                .rev()
-                .find(|index| !blocked.get(*index).copied().unwrap_or(false))
-                .map(|index| kept_before(blocked, index)),
-        }
-    } else {
-        current_index
-    };
-    PruneOutcome {
-        remove,
-        new_current,
-        current_removed,
-    }
-}
-
-fn kept_before(blocked: &[bool], index: usize) -> usize {
-    blocked[..index].iter().filter(|blocked| !**blocked).count()
 }
 
 /// `%APPDATA%\OxiTide\config\cache\track_flags.json`.
@@ -237,6 +196,75 @@ impl TrackFlagsStore {
         Ok(self.known(ids))
     }
 
+    /// Whether every id has been looked up.
+    fn checked(&self, ids: &[u64]) -> bool {
+        self.ensure_loaded();
+        let memory = self.memory.read().unwrap();
+        ids.iter()
+            .all(|id| memory.get(id).is_some_and(|entry| entry.fetched_at > 0))
+    }
+
+    /// The tracks among `ids` that the active filters hide, as far as known.
+    pub fn blocked(&self, ids: &[u64], content: &ContentConfig) -> HashSet<u64> {
+        self.known(ids)
+            .into_iter()
+            .filter(|(_, entry)| is_blocked(entry.explicit, entry.ai, content))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// What a play waits for (issue #136): the flags of the song it starts
+    /// with, unless they are known, and of the ones after it that fit the
+    /// same request. A lookup slower than `START_CHECK` is given up; `sweep`
+    /// checks the queue once it plays.
+    pub async fn check_start(
+        &self,
+        client: &TidalClient,
+        ids: &[u64],
+        start: usize,
+    ) -> Result<(), Error> {
+        let start = start.min(ids.len().saturating_sub(1));
+        let end = ids.len().min(start + TRACK_FLAGS_BATCH);
+        let window = &ids[start..end];
+        if window.is_empty() || self.checked(&window[..1]) {
+            return Ok(());
+        }
+        match tokio::time::timeout(START_CHECK, self.enrich(client, window)).await {
+            Ok(result) => result.map(drop),
+            Err(_) => {
+                tracing::warn!("track flags lookup is slow; playing before it answers");
+                Ok(())
+            }
+        }
+    }
+
+    /// Look up a playing queue's flags in the background, in the order given,
+    /// and hand each batch's blocked tracks to `remove` (false ends the
+    /// sweep). It also ends when TIDAL cannot be asked: unknown flags never
+    /// block, and the next play tries again.
+    pub async fn sweep(
+        &self,
+        client: &TidalClient,
+        ids: &[u64],
+        content: &ContentConfig,
+        mut remove: impl FnMut(HashSet<u64>) -> bool,
+    ) {
+        // The songs about to play come first, one request on their own.
+        let (first, rest) = ids.split_at(ids.len().min(TRACK_FLAGS_BATCH));
+        for batch in std::iter::once(first).chain(rest.chunks(SWEEP_BATCH)) {
+            if self.enrich(client, batch).await.is_err() {
+                return;
+            }
+            let blocked = self.blocked(batch, content);
+            if !blocked.is_empty() && !remove(blocked) {
+                return;
+            }
+            if !self.checked(batch) {
+                return;
+            }
+        }
+    }
+
     /// Stamp `fetched_at` for ids the API did not return, preserving any
     /// observed flags.
     fn mark_fetched(&self, ids: &[u64]) {
@@ -275,14 +303,14 @@ impl TrackFlagsStore {
         let Some(path) = self.path.as_ref() else {
             return;
         };
-        let mut memory = self.memory.write().unwrap();
-        // Prune only when persisting: a large enrich keeps every requested id
-        // in memory for the rest of the session, so callers can mark them
-        // fetched even when the on-disk cache is capped.
-        prune(&mut memory);
+        // Only the file is capped: memory keeps every id for the rest of the
+        // session, or a list longer than the cap would be looked up again on
+        // each play (issue #136).
+        let mut newest = self.memory.read().unwrap().clone();
+        prune(&mut newest);
         let cache = DiskCache {
             version: TRACK_FLAGS_VERSION,
-            tracks: memory
+            tracks: newest
                 .iter()
                 .map(|(id, entry)| (id.to_string(), *entry))
                 .collect(),
@@ -429,38 +457,6 @@ mod tests {
         assert_eq!(remap_start(&[1, 2], &[1], 99), 0);
     }
 
-    #[test]
-    fn plan_prune_removes_descending_and_keeps_a_kept_current() {
-        let outcome = plan_prune(4, Some(1), &[true, false, true, false]);
-        assert_eq!(outcome.remove, vec![2, 0]);
-        assert!(!outcome.current_removed);
-        assert_eq!(outcome.new_current, Some(1));
-    }
-
-    #[test]
-    fn plan_prune_advances_to_the_next_kept_or_the_previous_one() {
-        let next = plan_prune(4, Some(1), &[true, true, false, false]);
-        assert!(next.current_removed);
-        assert_eq!(next.remove, vec![1, 0]);
-        assert_eq!(
-            next.new_current,
-            Some(0),
-            "first kept item is index 0 of the kept list"
-        );
-
-        let mid = plan_prune(3, Some(1), &[false, true, false]);
-        assert!(mid.current_removed);
-        assert_eq!(mid.new_current, Some(1));
-
-        let previous = plan_prune(4, Some(3), &[false, true, true, true]);
-        assert!(previous.current_removed);
-        assert_eq!(previous.new_current, Some(0));
-
-        let empty = plan_prune(2, Some(0), &[true, true]);
-        assert!(empty.current_removed);
-        assert_eq!(empty.new_current, None);
-    }
-
     #[tokio::test]
     async fn enrich_batches_in_twenties_and_caches() {
         let server = MockServer::start().await;
@@ -488,6 +484,140 @@ mod tests {
         );
         assert_eq!(again.len(), 45);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Issue #136: saving used to trim the flags in memory to the disk cap, so
+    /// a list longer than that was looked up again on every play.
+    #[tokio::test]
+    async fn a_list_past_the_disk_cap_is_looked_up_once() {
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/tracks"))
+            .respond_with(flag_responder(requests.clone()))
+            .mount(&server)
+            .await;
+        let dir = temp_dir();
+        let file = dir.join("track_flags.json");
+        let store = TrackFlagsStore::start(Some(file.clone()));
+        let count = TRACK_FLAGS_MAX_ENTRIES + 500;
+        let ids: Vec<u64> = (1..=count as u64).collect();
+
+        let first = store.enrich(&client(&server), &ids).await.unwrap();
+        assert_eq!(first.len(), count);
+        let asked = requests.load(Ordering::SeqCst);
+        assert_eq!(asked, count / TRACK_FLAGS_BATCH);
+        let again = store.enrich(&client(&server), &ids).await.unwrap();
+        assert_eq!(again.len(), count);
+        assert_eq!(requests.load(Ordering::SeqCst), asked, "looked up again");
+
+        let saved: DiskCache =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(saved.tracks.len(), TRACK_FLAGS_MAX_ENTRIES);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_play_waits_for_one_request_and_none_when_its_song_is_known() {
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/tracks"))
+            .respond_with(flag_responder(requests.clone()))
+            .mount(&server)
+            .await;
+        let store = TrackFlagsStore::start(None);
+        let client = client(&server);
+        let ids: Vec<u64> = (1..=1_000).collect();
+        store.check_start(&client, &ids, 499).await.unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        assert!(store.checked(&ids[499..519]));
+        store.check_start(&client, &ids, 505).await.unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 1, "its song was known");
+        // The last song, a start past the end, and an empty list.
+        store.check_start(&client, &ids, 5_000).await.unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+        assert!(store.checked(&[1_000]));
+        store.check_start(&client, &[], 0).await.unwrap();
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_play_gives_up_on_a_slow_lookup() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/tracks"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(30)))
+            .mount(&server)
+            .await;
+        let store = TrackFlagsStore::start(None);
+        let started = std::time::Instant::now();
+        store
+            .check_start(&client(&server), &[1, 2], 0)
+            .await
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(!store.checked(&[1]), "it stays to be looked up");
+    }
+
+    #[tokio::test]
+    async fn a_sweep_checks_the_whole_queue_and_reports_what_is_blocked() {
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/tracks"))
+            .respond_with(flag_responder(requests.clone()))
+            .mount(&server)
+            .await;
+        let store = TrackFlagsStore::start(None);
+        let client = client(&server);
+        let content = ContentConfig {
+            block_ai: true,
+            ..Default::default()
+        };
+        let ids: Vec<u64> = (1..=250).collect();
+        let mut batches: Vec<HashSet<u64>> = Vec::new();
+        store
+            .sweep(&client, &ids, &content, |blocked| {
+                batches.push(blocked);
+                true
+            })
+            .await;
+        let first: HashSet<u64> = (1..=20).filter(|id| id % 2 == 0).collect();
+        assert_eq!(batches[0], first, "the songs about to play come first");
+        let all: HashSet<u64> = batches.into_iter().flatten().collect();
+        assert_eq!(all, (1..=250).filter(|id| id % 2 == 0).collect());
+
+        // The player is gone: nothing more is asked.
+        let store = TrackFlagsStore::start(None);
+        requests.store(0, Ordering::SeqCst);
+        store.sweep(&client, &ids, &content, |_| false).await;
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_sweep_stops_when_tidal_limits_requests() {
+        let server = MockServer::start().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counter = requests.clone();
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/tracks"))
+            .respond_with(move |_: &Request| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                ResponseTemplate::new(429)
+            })
+            .mount(&server)
+            .await;
+        let store = TrackFlagsStore::start(None);
+        let ids: Vec<u64> = (1..=1_000).collect();
+        let content = ContentConfig {
+            block_ai: true,
+            ..Default::default()
+        };
+        store
+            .sweep(&client(&server), &ids, &content, |_| true)
+            .await;
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

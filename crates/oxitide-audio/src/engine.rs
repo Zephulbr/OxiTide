@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
@@ -877,6 +877,63 @@ impl Engine {
             self.emit(EngineEvent::State(self.state()));
         }
         applied
+    }
+
+    /// Take every track in `ids` out of the queue (the content filters found
+    /// them blocked). A blocked current track gives way to the next kept one,
+    /// or the previous one at the end of the queue; a paused queue stays
+    /// paused.
+    pub fn remove_tracks(&self, ids: &HashSet<u64>) -> Result<()> {
+        let (changed, blocked, index, playing, items) = {
+            let mut q = self.inner.queue.lock().unwrap();
+            let changed = q.remove_tracks(ids);
+            let blocked = q.current().is_some_and(|item| ids.contains(&item.track_id));
+            (
+                changed,
+                blocked,
+                q.current_index().unwrap_or(0),
+                q.is_playing(),
+                q.shared_items(),
+            )
+        };
+        if !blocked {
+            if changed {
+                self.emit(EngineEvent::State(self.state()));
+            }
+            return Ok(());
+        }
+        if playing && index + 1 < items.len() {
+            // The queue stays the same context, so a list still loading can
+            // add its rest.
+            self.handle(EngineCmd::Next)?;
+            self.inner.queue.lock().unwrap().remove_tracks(ids);
+            self.emit(EngineEvent::State(self.state()));
+            return Ok(());
+        }
+        let kept: Vec<QueueItem> = items
+            .iter()
+            .filter(|item| !ids.contains(&item.track_id))
+            .cloned()
+            .collect();
+        drop(items);
+        if kept.is_empty() {
+            return self.handle(EngineCmd::Clear);
+        }
+        let start = index.min(kept.len() - 1);
+        if playing {
+            return self.handle(EngineCmd::PlayTracks { items: kept, start });
+        }
+        let (shuffle, repeat) = {
+            let q = self.inner.queue.lock().unwrap();
+            (q.shuffle(), q.repeat())
+        };
+        self.handle(EngineCmd::RestoreSession {
+            items: kept,
+            start,
+            position_ms: 0,
+            shuffle,
+            repeat,
+        })
     }
 
     pub fn handle(&self, cmd: EngineCmd) -> Result<()> {
@@ -7109,6 +7166,62 @@ mod tests {
         let state = engine.state();
         let ids: Vec<u64> = state.queue.iter().map(|i| i.track_id).collect();
         assert_eq!(ids, vec![1, 2, 3], "a jump must not reorder the queue");
+    }
+
+    /// Issue #136: a play starts before the content filters know every track,
+    /// so blocked ones leave the queue while it plays.
+    #[test]
+    fn remove_tracks_moves_on_from_a_blocked_current_track() {
+        let (plan, files) = fixture_plan();
+        let gate = Arc::new(Gate::new());
+        let engine = build_engine(
+            Arc::new(GatedResolver {
+                plan,
+                gate: gate.clone(),
+                order: Arc::new(Mutex::new(Vec::new())),
+            }),
+            Arc::new(crate::fetch::MapFetcher { files }),
+            Box::new(NullOutput::new()),
+            Quality::Lossless,
+        );
+        let ids = |engine: &Engine| {
+            let state = engine.state();
+            let queue: Vec<u64> = state.queue.iter().map(|i| i.track_id).collect();
+            (state.current.map(|i| i.track_id), queue)
+        };
+        let context = engine
+            .play(EngineCmd::PlayContext {
+                items: (1..=5).map(item).collect(),
+                start: 1,
+            })
+            .unwrap();
+        engine.remove_tracks(&HashSet::from([1, 4])).unwrap();
+        assert_eq!(ids(&engine), (Some(2), vec![2, 3, 5]));
+
+        engine.remove_tracks(&HashSet::from([2])).unwrap();
+        assert_eq!(ids(&engine), (Some(3), vec![3, 5]));
+        assert!(engine.state().playing);
+        assert!(
+            engine.extend_context(vec![item(6)], context),
+            "a list still loading must still be able to add its rest"
+        );
+
+        // At the end of the queue the previous kept track takes over.
+        engine.handle(EngineCmd::Next).unwrap();
+        engine.handle(EngineCmd::Next).unwrap();
+        engine.remove_tracks(&HashSet::from([6])).unwrap();
+        assert_eq!(ids(&engine), (Some(5), vec![3, 5]));
+
+        engine.handle(EngineCmd::PlayPause).unwrap();
+        engine.remove_tracks(&HashSet::from([5])).unwrap();
+        assert_eq!(ids(&engine), (Some(3), vec![3]));
+        assert!(!engine.state().playing, "a paused queue stays paused");
+
+        engine.remove_tracks(&HashSet::from([3])).unwrap();
+        assert_eq!(ids(&engine), (None, vec![]));
+        for id in 1..=6 {
+            gate.release(id);
+        }
     }
 
     /// `PlayShuffled` must load every item, turn the shuffle flag on, and
