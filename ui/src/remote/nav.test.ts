@@ -287,8 +287,8 @@ describe("an address", () => {
   });
 
   it("of a page has the tab it belongs to under it, for the page's own Back", async () => {
-    open("#/local/albums");
-    expect([nav.tab, pages()]).toEqual(["library", ["#/local/albums"]]);
+    open("#/local/tracks");
+    expect([nav.tab, pages()]).toEqual(["library", ["#/local/tracks"]]);
     nav.back();
     await settle();
     expect([nav.tab, pages(), location.hash]).toEqual(["library", [], "#/library"]);

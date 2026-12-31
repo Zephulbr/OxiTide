@@ -18,6 +18,9 @@ export interface Drags {
 /// (No word boundary before the name: without a window it calls itself HeadlessChrome.)
 const flings = () => /Chrome\//.test(navigator.userAgent);
 
+/// What begins something new, so that a click after it is meant.
+const FRESH = ["pointerdown", "keydown"] as const;
+
 /// Feeds one finger at a time to `handlers` (`use:drags={…}`). A second finger is ignored. The tap that ends a
 /// drag never reaches what is under it. What the browser may still do by itself is the element's `touch-action`.
 export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
@@ -38,9 +41,30 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
     start = null;
     taken = false;
   };
+  /// The click that may come when the finger lifts is not for anybody: not for what it lay on, nor for what has
+  /// opened under it meanwhile (a song's menu). The next finger or key counts again.
+  const swallowClick = () => {
+    if (swallow) return;
+    swallow = true;
+    window.addEventListener("click", click, true);
+    for (const type of FRESH) window.addEventListener(type, fresh, true);
+  };
+  const spareClick = () => {
+    swallow = false;
+    window.removeEventListener("click", click, true);
+    for (const type of FRESH) window.removeEventListener(type, fresh, true);
+  };
+  const fresh = (event: Event) => {
+    if (!(event instanceof PointerEvent) || event.isPrimary) spareClick();
+  };
+  const click = (event: MouseEvent) => {
+    spareClick();
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const take = (id: number) => {
     taken = true;
-    swallow = true;
+    swallowClick();
     try {
       node.setPointerCapture?.(id);
     } catch {
@@ -49,7 +73,6 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
   };
 
   const down = (event: PointerEvent) => {
-    swallow = false;
     if (finger || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
     finger = new Finger(event.pointerId, event.clientX, event.clientY, event.timeStamp);
     start = event.target;
@@ -57,7 +80,7 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
       resting = setTimeout(() => {
         resting = null;
         if (!finger || !start || !now.hold?.(start)) return;
-        swallow = true;
+        swallowClick();
         finger = null;
       }, HOLD_MS);
     }
@@ -79,12 +102,6 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
     forget();
     if (was) now.end(ended, event.timeStamp, event.type === "pointerup");
   };
-  const click = (event: MouseEvent) => {
-    if (!swallow) return;
-    swallow = false;
-    event.preventDefault();
-    event.stopPropagation();
-  };
   // A long press on a cover or a link opens the browser's own menu, and a mouse drags the picture away.
   const menu = (event: Event) => {
     if (now.hold && (resting || swallow)) event.preventDefault();
@@ -99,7 +116,6 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
   node.addEventListener("pointermove", move);
   node.addEventListener("pointerup", up);
   node.addEventListener("pointercancel", up);
-  node.addEventListener("click", click, true);
   node.addEventListener("contextmenu", menu);
   node.addEventListener("dragstart", native);
 
@@ -109,11 +125,11 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
     },
     destroy() {
       forget();
+      spareClick();
       node.removeEventListener("pointerdown", down);
       node.removeEventListener("pointermove", move);
       node.removeEventListener("pointerup", up);
       node.removeEventListener("pointercancel", up);
-      node.removeEventListener("click", click, true);
       node.removeEventListener("contextmenu", menu);
       node.removeEventListener("dragstart", native);
       node.removeEventListener("touchmove", own);

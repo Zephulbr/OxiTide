@@ -10,10 +10,9 @@
   import TrackRow from "./TrackRow.svelte";
 
   let { sections }: { sections: PageSection[] } = $props();
-  const { actions, store } = useRemote();
+  const { actions } = useRemote();
 
   const LIST_CAP = 8;
-  const playingId = $derived(store.state?.current?.trackId ?? null);
 
   function playTile(tile: Tile) {
     if (tile.track) void actions.play([tile.track]);
@@ -32,13 +31,7 @@
       {@const rows = section.items.filter(isPlayableTrack).slice(0, LIST_CAP).map(fromPageItem)}
       <h2 class="section-title">{section.title}</h2>
       {#each rows as row, i (`${row.trackId}-${i}`)}
-        <TrackRow
-          track={row}
-          index={i}
-          active={row.trackId === playingId}
-          onplay={() => actions.play(rows, i)}
-          onmenu={() => actions.openTrack(row)}
-        />
+        <TrackRow track={row} index={i} onplay={() => actions.play(rows, i)} />
       {/each}
     {:else if treatment === "links"}
       <!-- Genres, moods and decades: TIDAL sends names without artwork. -->

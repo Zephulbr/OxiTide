@@ -1,14 +1,18 @@
 <script lang="ts">
-  import DetailHead from "../components/DetailHead.svelte";
+  import { formatTotalDuration } from "../../lib/format";
   import Loader from "../components/Loader.svelte";
+  import PageHead from "../components/PageHead.svelte";
   import TrackList from "../components/TrackList.svelte";
   import { useRemote } from "../context";
   import { art, fromTrack } from "../convert";
-  import { PagedTracks } from "../paged.svelte";
+  import type { Seed } from "../coverFlight";
   import { t } from "../i18n.svelte";
+  import { PagedTracks } from "../paged.svelte";
+  import { SongList } from "../songList.svelte";
 
-  let { id }: { id: string } = $props();
-  const { api } = useRemote();
+  let { id, seed = null }: { id: string; seed?: Seed | null } = $props();
+  const remote = useRemote();
+  const { api } = remote;
 
   async function load() {
     const [playlist, paged] = await Promise.all([
@@ -18,27 +22,33 @@
     ]);
     return { playlist, paged };
   }
+
+  let found = $state.raw<Awaited<ReturnType<typeof load>> | null>(null);
+  const playlist = $derived(found?.playlist ?? null);
+  const list = new SongList(remote, () => found?.paged.rows ?? [], { paging: () => found?.paged ?? null, whole: true });
 </script>
 
 <div class="page">
-  <Loader {load} key={id}>
-    {#snippet children({ playlist, paged })}
-      <DetailHead
-        image={art(playlist.squareImage ?? playlist.image, 640)}
-        title={playlist.title}
-        kind={t("kind.playlist")}
-        subtitle={t("common.trackCount", { count: playlist.numberOfTracks })}
-      />
-      {#if playlist.description}<p class="muted desc">{playlist.description}</p>{/if}
-      <TrackList tracks={paged.rows} paging={paged} filterable />
+  <PageHead
+    look="cover"
+    {seed}
+    title={playlist?.title ?? ""}
+    image={art(playlist?.squareImage ?? playlist?.image, 640)}
+    note={playlist
+      ? [
+          t("kind.playlist"),
+          t("common.trackCount", { count: playlist.numberOfTracks }),
+          playlist.duration > 0 ? formatTotalDuration(playlist.duration) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : ""}
+    text={playlist?.description ?? ""}
+    {list}
+  />
+  <Loader {load} key={id} bind:value={found}>
+    {#snippet children()}
+      <TrackList {list} filterable />
     {/snippet}
   </Loader>
 </div>
-
-<style>
-  .desc {
-    margin: -4px 0 16px;
-    text-align: center;
-    font-size: 13px;
-  }
-</style>

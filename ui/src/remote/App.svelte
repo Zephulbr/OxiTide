@@ -12,30 +12,30 @@
   import Player from "./components/Player.svelte";
   import Sheet from "./components/Sheet.svelte";
   import { provideFrame, provideRemote } from "./context";
-  import { bottom } from "./dock";
+  import { Flights, tapped } from "./coverFlight";
+  import { bottom, smooth } from "./dock";
   import { linkIn } from "./links";
   import { Nav, type OpenPage } from "./nav.svelte";
   import Album from "./pages/Album.svelte";
   import Artist from "./pages/Artist.svelte";
-  import Favorites from "./pages/Favorites.svelte";
+  import Explore from "./pages/Explore.svelte";
   import Feed from "./pages/Feed.svelte";
-  import History from "./pages/History.svelte";
+  import Folder from "./pages/Folder.svelte";
   import Library from "./pages/Library.svelte";
   import LocalAlbum from "./pages/LocalAlbum.svelte";
-  import LocalAlbums from "./pages/LocalAlbums.svelte";
   import LocalArtist from "./pages/LocalArtist.svelte";
   import LocalMix from "./pages/LocalMix.svelte";
-  import LocalMixes from "./pages/LocalMixes.svelte";
-  import LocalArtists from "./pages/LocalArtists.svelte";
   import Mix from "./pages/Mix.svelte";
+  import Mixes from "./pages/Mixes.svelte";
   import Playlist from "./pages/Playlist.svelte";
-  import Playlists from "./pages/Playlists.svelte";
-  import Search from "./pages/Search.svelte";
+  import Songs from "./pages/Songs.svelte";
   import TidalPage from "./pages/TidalPage.svelte";
   import { TABS, type Tab } from "./routes";
   import { createClient, guessDeviceName, pairingToken } from "./rpc";
+  import { Search } from "./search.svelte";
   import { GLIDE, OUT, Shell } from "./shell";
   import { sourcesKey } from "./sources";
+  import { Sources } from "./sources.svelte";
   import { RemoteStore } from "./store.svelte";
   import { t, tSplit } from "./i18n.svelte";
 
@@ -45,7 +45,9 @@
   const actions = new RemoteActions(api);
   const nav = new Nav();
   const shell = new Shell();
-  provideRemote({ api, store, actions });
+  const flights = new Flights();
+  const sources = new Sources(api);
+  provideRemote({ api, store, actions, sources, search: new Search(api, sources) });
   provideFrame({ nav, shell });
   store.onFavorite = (change) => actions.applyFavorite(change);
   actions.go = (href) => nav.go(href);
@@ -65,8 +67,12 @@
     }
   }
 
+  /// The address named no page (a bare one, or a pairing link).
+  let bare = $state(false);
+
   $effect(() => {
     const token = pairingToken(location.hash);
+    bare = token !== null || /^#?\/?$/.test(location.hash);
     // Never leave the pairing code in the address bar or history.
     if (token) history.replaceState(null, "", `${location.pathname}#/home`);
     const stop = untrack(() => nav.start());
@@ -88,6 +94,8 @@
   const ready = $derived(store.state !== null && store.phase !== "unpaired");
   const signedOut = $derived(store.state !== null && !store.state.loggedIn);
   const live = $derived(ready && !signedOut && store.phase === "live");
+  /// Which page a bare address opens depends on the PC's sources, so it waits for them.
+  const placed = $derived(!bare || sources.asked);
 
   /* ---- The tabs' pages load again when they are old, and when the PC's sources changed (RM2-D5) ---- */
 
@@ -95,7 +103,7 @@
   let pager = $state<Pager | null>(null);
   const made = $state<Record<Tab, number>>({ home: 0, explore: 0, library: 0 });
   const madeAt: Record<Tab, number> = { home: Date.now(), explore: Date.now(), library: Date.now() };
-  let sources = "";
+  let known = "";
 
   function renew(tab: Tab) {
     madeAt[tab] = Date.now();
@@ -104,15 +112,18 @@
   }
 
   async function checkSources() {
-    if (!untrack(() => live)) return;
-    const found = await api.getSources().then(sourcesKey, () => "");
-    if (!found) return;
-    if (sources && found !== sources) TABS.forEach(renew);
-    sources = found;
+    if (!untrack(() => ready && !signedOut)) return;
+    const list = await sources.ask();
+    if (!list) return;
+    const found = sourcesKey(list);
+    if (known && found !== known) TABS.forEach(renew);
+    // Without TIDAL there is little on Home: the Library is where a bare address leads (RM2-D23).
+    if (bare && !known && !sources.tidal && nav.tab === "home" && !nav.top) nav.toTab("#/library");
+    known = found;
   }
 
   $effect(() => {
-    if (live) void checkSources();
+    if (live || (ready && !signedOut && !sources.asked)) void untrack(checkSources);
   });
   $effect(() => {
     const tab = nav.tab;
@@ -123,6 +134,9 @@
   });
 
   /* ---- The player opens and closes: a finger, a tap, Back ---- */
+
+  /// How high the line about the connection is, while it shows.
+  let banner = $state(0);
 
   let near = $state(false);
   let full = $state(false);
@@ -170,14 +184,20 @@
     const href = linkIn(event);
     if (!href) return;
     event.preventDefault();
+    const from = tapped(event.target);
+    const under = nav.top?.key;
     nav.go(href);
+    const { top } = nav;
+    if (from && top && top.key !== under) flights.open(top.key, from);
   }
 
   /// A message keeps clear of whatever is at the bottom now. In the player the keys are there: it goes to the top.
   function clear(node: HTMLElement) {
     const stop = shell.watch(() => {
       node.classList.toggle("up", shell.player.at > 0.5);
-      const over = shell.empty ? 88 : bottom(shell.room.width || 360, { away: shell.away.at }).clear;
+      const away = shell.away.at;
+      const bar = 62 * shell.search.at * (1 - smooth(0.4, 1, away));
+      const over = (shell.empty ? 88 : bottom(shell.room.width || 360, { away }).clear) + bar;
       node.style.setProperty("--clear", `${over.toFixed(0)}px`);
     });
     return { destroy: stop };
@@ -208,7 +228,7 @@
     <h1>{t("pair.title")}</h1>
     <p class="muted">{before}<strong>{t("pair.button")}</strong>{after}</p>
   </div>
-{:else if !ready}
+{:else if !ready || (!signedOut && !placed)}
   <div class="screen" aria-busy="true">
     <Icon name="disc-3" size={48} />
     <h1>{t("connect.title")}</h1>
@@ -223,62 +243,64 @@
     <p class="muted">{store.session}</p>
   </div>
 {:else}
-  <div class="shell">
+  <div class="shell" style:--banner={`${banner}px`}>
     {#if store.phase === "reconnecting"}
-      <div class="banner" role="status">{t("connect.reconnecting")}</div>
+      <div class="banner" role="status" bind:offsetHeight={banner}>{t("connect.reconnecting")}</div>
     {:else if store.session}
-      <div class="banner" role="status">{store.session}</div>
+      <div class="banner" role="status" bind:offsetHeight={banner}>{store.session}</div>
     {/if}
-    <Pager bind:this={pager}>
+    <Pager bind:this={pager} {flights}>
       {#snippet tab(tab: Tab)}
         {#key made[tab]}
           {#if tab === "home"}
             <Feed source={nav.feed} />
           {:else if tab === "explore"}
-            <Search />
+            <Explore />
           {:else}
             <Library />
           {/if}
         {/key}
       {/snippet}
-      {#snippet page({ route }: OpenPage)}
+      {#snippet page({ key, route }: OpenPage)}
+        {@const seed = flights.seed(key)}
         {#if route.name === "page"}
           <TidalPage path={route.path} title={route.title} />
         {:else if route.name === "history"}
-          <History />
+          <Songs of="recent" />
+        {:else if route.name === "local-tracks"}
+          <Songs of="local" />
         {:else if route.name === "favorites"}
-          <Favorites kind={route.kind} />
-        {:else if route.name === "playlists"}
-          <Playlists folder={route.folder} />
-        {:else if route.name === "album"}
-          <Album id={route.id} />
-        {:else if route.name === "artist"}
-          <Artist id={route.id} />
-        {:else if route.name === "playlist"}
-          <Playlist id={route.id} />
-        {:else if route.name === "mix"}
-          <Mix id={route.id} />
-        {:else if route.name === "local-albums"}
-          <LocalAlbums />
-        {:else if route.name === "local-artists"}
-          <LocalArtists />
-        {:else if route.name === "local-album"}
-          <LocalAlbum id={route.id} />
-        {:else if route.name === "local-artist"}
-          <LocalArtist id={route.id} />
+          {#if route.kind === "tracks"}<Songs of="tidal" />{:else}<Mixes of="tidal" />{/if}
         {:else if route.name === "local-mixes"}
-          <LocalMixes />
+          <Mixes of="local" />
+        {:else if route.name === "playlists"}
+          <Folder id={route.folder} {seed} />
+        {:else if route.name === "album"}
+          <Album id={route.id} {seed} />
+        {:else if route.name === "artist"}
+          <Artist id={route.id} {seed} />
+        {:else if route.name === "playlist"}
+          <Playlist id={route.id} {seed} />
+        {:else if route.name === "mix"}
+          <Mix id={route.id} {seed} />
+        {:else if route.name === "local-album"}
+          <LocalAlbum id={route.id} {seed} />
+        {:else if route.name === "local-artist"}
+          <LocalArtist id={route.id} {seed} />
         {:else if route.name === "local-mix"}
-          <LocalMix id={route.id} />
+          <LocalMix id={route.id} {seed} />
         {/if}
       {/snippet}
     </Pager>
-    <Dock onagain={(tab) => pager?.toTop(tab)} onnear={() => (near = true)} onsettle={movePlayer} />
+    <Dock onagain={() => pager?.toTop() ?? false} onnear={() => (near = true)} onsettle={movePlayer} />
     <Player {near} onsettle={movePlayer} />
     <Sheet />
     {#if actions.toast}
       <div class="toast" role="status" use:clear in:fly={{ y: 16, duration: motion(200) }} out:fade={{ duration: motion(160) }}>
         {actions.toast}
+        {#if actions.toastKey}
+          <button onclick={() => actions.runToast()}>{actions.toastKey.label}</button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -330,6 +352,10 @@
     left: 50%;
     bottom: calc(var(--clear, 170px) + env(safe-area-inset-bottom));
     z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
     width: max-content;
     max-width: calc(100% - 32px);
     padding: 10px 16px;
@@ -340,6 +366,15 @@
     font-weight: 600;
     text-align: center;
     translate: -50% 0;
+  }
+  .toast button {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -12px -8px -12px 0;
+    padding: 0 8px;
+    font-weight: 750;
+    color: var(--accent);
   }
   .toast:global(.up) {
     top: calc(68px + env(safe-area-inset-top));

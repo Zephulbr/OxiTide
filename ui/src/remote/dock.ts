@@ -98,6 +98,30 @@ export function bottom(width: number, { away, out = 1, square = 0, nudge = 0 }: 
   };
 }
 
+/// Explore's search bar (RM2-D24): how high it is, over the small player and beside the cover that stays.
+const SEARCH = { high: 52, low: LONE };
+
+/// Where it is for how far the bottom has made room. With nothing playing there is no cover: it lies right over the
+/// tabs, and goes down to the edge itself. `tight` is 1 when only the source in use has room, `full` how wide it is
+/// at most.
+export function searchAt(width: number, away: number, empty: boolean): Omit<Box, "radius"> & { full: number; tight: number } {
+  const side = Math.max(GAP, (width - WIDEST) / 2);
+  const full = width - 2 * side;
+  const tight = smooth(0.1, 0.75, away);
+  const down = smooth(0.4, 1, away);
+  const over = 2 * GAP + PILL.height + (empty ? 0 : COVER + GAP) + SEARCH.high;
+  const under = empty ? GAP + SEARCH.low : GAP + RIM + LONE;
+  const beside = empty ? full : bottom(width, { away: 1 }).glass.x - GAP - side;
+  return {
+    x: side,
+    y: -lerp(over, under, down),
+    width: lerp(full, beside, tight),
+    height: lerp(SEARCH.high, SEARCH.low, down),
+    full,
+    tight,
+  };
+}
+
 /// The player on its way from the small one (`from`, in the screen's own px) to the whole screen, for how far it
 /// is open. As what `clip-path: inset()` takes.
 export function playerFrame(from: Box, width: number, height: number, open: number) {

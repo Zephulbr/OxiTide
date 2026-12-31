@@ -2144,8 +2144,8 @@ as a cover's does).
 ## 4. Phone remote (Track 11)
 
 The phone page served by the LAN remote is a separate entry, not a fourth mode. Its second version (v2.1, spec
-`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell and the player below are new; the
-pages still have their first look. Reference: `ui/design/phone/reference-mockup.html`.
+`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell, the player and the pages below are
+new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mockup.html`.
 
 - **Look:** Atmosphere tokens (`data-mode="atmosphere"`) with **Dynamic color (full)**: the PC
   analyses the current cover (`analyze_cover` over RPC, cached on the PC) and the page
@@ -2201,22 +2201,58 @@ pages still have their first look. Reference: `ui/design/phone/reference-mockup.
 - **Layout:** mobile-first single column, 16px gutter (`--remote-gutter`), room for the bottom under the last row
   (`--remote-page-end`), safe-area insets respected; feeds render as horizontal shelves, track
   lists as 60px rows. Long lists load the next page as the end scrolls into view; a tapped
-  row, Play, Shuffle and both Add-all buttons first load the rest of the list (the header
-  buttons are disabled and "Loading the whole list…" shows meanwhile). Unavailable TIDAL tracks are counted
+  row, Play, Shuffle and the three *all* rows of the ⋯ menu first load the rest of the list (Play and Shuffle
+  are disabled and "Loading the whole list…" shows meanwhile). Unavailable TIDAL tracks are counted
   but never sent, so a list ends at its reported total, not at a page with no rows.
+- **The top of a page that is not a tab** (`PageBar.svelte`): two pieces of glass, 52px high, 8px from the top: Back at
+  the left, ⋯ at the right. They stay while the page scrolls. Once the page's title has gone up under them it stands
+  between them as plain text (16px, 700), over a shade of `--bg` that is dense down to the text and clear 26px below
+  the glass. Once the Play key has gone too, the right piece grows to 98px and Play (42px) comes out of it.
+- **The head of a page** (`PageHead.svelte`), one of three:
+  - *Cover:* the cover in the middle, 52% of the width and at most 216px, the title (26px), who it is by (accent links),
+    a small line (year · count · length), then shuffle, *Play* (52px high, in the middle) and the heart. When the page is
+    what plays, the cover steps to the left and its record comes half out of it, turning (12s), at rest on pause.
+  - *Picture* (an artist): 330px from edge to edge, fading into the page under a 36px name. *Radio* stands in
+    shuffle's place.
+  - *Plain* (a list without a cover): a 30px title at the left, *Play*, then shuffle.
+
+  *Play next*, *Add all to queue* and *Add all to playlist* are in ⋯. *Play* pauses and goes on when the album, playlist or
+  mix is what plays; on *Tracks* and *Recent* it always plays the list.
+- **The tapped cover becomes the page's** (`coverFlight.ts`): it grows from its tile into the head (420ms) while the
+  rest rises (280ms), and goes back to its tile on Back (340ms), if that is still on the screen. Until the PC answers the
+  page shows what the tile showed. Without a cover to follow, or with reduced motion, the page fades in.
+- **A song** (`TrackRow.svelte`): 60px from edge to edge, a 44px cover, ⋯. A tap plays it. Holding it (480ms) opens its
+  menu, because the cover that stays can lie on its ⋯. Pulled to the right (84px, or quickly) it plays next: under it
+  *Play next* shows on 15% accent, 30% once it counts, and the message offers *Undo* for 6s. The one that plays has an
+  accent title and a small accent record over its cover, which turns while it sounds. Only an album's numbered rows show
+  a duration.
+- **Home:** the `monitor` sign, *OxiTide*, whether the PC is connected, and the gear (*Remote settings*); then the chips
+  Home, For you and Mixes. Without TIDAL there are no chips, only the local mixes.
+- **Explore:** browsing and search in one page. The bar (`SearchBar.svelte`) is a glass pill, 52px high, 10px over the
+  small player; while the page is scrolled or someone types, it goes down beside the cover that stays, 56px high and 97px
+  short of the right edge. At its left a well with TIDAL and Local; beside the cover it holds only the one in use, whose
+  tap goes to the other. A swipe along the bar changes the source too, and the plate, the words and the page's content
+  come from the finger's side. With one source there is no well. Tapped while empty it shows the last eight searches in a
+  panel of the denser glass over it, each with ×.
+  - **Results:** chips for the kinds there are (All, Tracks, Albums, Artists, Playlists), the best match (*Top result*) as a large row
+    with its own Play, the first four songs and *See all tracks*, then a shelf per kind; one kind alone is a grid. When
+    nothing is found, a key (*Look in your files*, *Look on TIDAL*) searches the other source. TIDAL's own correction, or the PC's, keeps its line.
+- **Library:** TIDAL and Local in a well when both are there; three raised keys (86px, accent icon, name, a small line
+  that wraps): Tracks, Mixes, Recent; chips for Playlists, Albums, Artists (Local has the last two) and a round sort key;
+  under them the shelf as a grid. The phone keeps the source, the chip and the sorting.
 - **Explore's links:** rows of page links (genres, moods, decades) are the desktop's name tiles
   (`PageLinkGrid.svelte`), never cards, since TIDAL sends them without artwork. A tile opens its
   page under its own name (`remote/pages/TidalPage.svelte`); promotions that link out open in the
   phone's browser, and video pages are left out, as on the desktop.
 - **List filter** (2026-11-18, issue #4): long lists put a pill filter box
-  (`remote/components/FilterBox.svelte`: the Search box's look, not sticky, 44px) above the
+  (`remote/components/FilterBox.svelte`: a glass pill with the `search` sign, not sticky, 44px) above the
   list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,
-  Library → Tracks, Mix, Album, Recently played) match title or artist like the desktop filter,
-  load the rest of the list first, and the Play/Shuffle/Add-all header then acts on the matches
+  Tracks, Mix, Album, Recent) match title or artist like the desktop filter,
+  load the rest of the list first, and Play, Shuffle and the menu's *all* rows then act on the matches
   (Play queues matches, then the rest; Shuffle only the matches); album rows keep their track
-  numbers. Library → Albums / Artists / My Mixes (`TileGrid.svelte`) match the tile title and,
-  for albums and mixes, the subtitle; Playlists matches names within the open folder. Row menus
-  lead with **Play next** (`skip-forward`). Matching folds case, accents and punctuation on both
+  numbers. TIDAL's shelves in Library, its mixes and a folder (`TileGrid.svelte`) match the tile title and,
+  for albums and mixes, the subtitle; Local's grids have no box, Explore searches them. A song's menu
+  leads with **Play next** (`skip-forward`). Matching folds case, accents and punctuation on both
   sides (`lib/searchText.ts`, shared with the desktop's track and artist filters): "ac dc",
   "acdc" and "ac/dc" all find AC/DC, "beyonce" finds Beyoncé.
 - **Queue and lyrics** come up inside the player: the cover parks small at the top with the title, play and next, and a
@@ -2248,16 +2284,14 @@ pages still have their first look. Reference: `ui/design/phone/reference-mockup.
   A Local cover (`local:<hash>`) loads from the PC's own `/api/art/<hash>?s=<size>` (behind the pairing
   cookie, same origin, so the page CSP is unchanged), at the same sizes as every other cover; a hash
   the PC does not know, or a drive that is away, shows the same `music` placeholder.
-- **Local pages (V2 M5):** Library lists **Local albums** and **Local artists** first when the PC says
-  Local is on (`get_sources`), then TIDAL's entries; TIDAL's entries are hidden while TIDAL is signed
-  out or off. They are the existing list row (56px, accent icon, chevron). Local albums and Local artists
-  are the shelf grid (`Shelf grid`: 140px min tiles, 16/12px gaps; artists are round tiles) that
-  loads the next 60 as the end scrolls into view. A Local album is the TIDAL album page (cover head,
-  year · count · length, accent artist links, numbered `TrackList`); a Local artist is the cover head
-  plus the albums grid. No new component and no new token: a track whose drive is away is the normal row
+- **Local pages (V2 M5, v2.1):** they are TIDAL's pages with the PC's files in them. A source shows only while the PC
+  says it is there (`get_sources`); without TIDAL a bare address opens Library. Library's local shelves are grids
+  (140px min tiles, 16/12px gaps; artists are round) that load the next 60 as the end scrolls into view. An album is
+  the cover head and numbered rows; an artist is the picture head, *Play* for all of it, and the albums; all tracks are
+  a plain list. A track whose drive is away is the normal row
   at 50% opacity with "· Unavailable" after the artist, and Play and Add to queue leave it out.
   The heart is hidden on Local pages (the phone cannot favorite Local items yet).
-- **Motion:** page enter (8px up, 240ms), the small player's bar sliding out of its cover at first sight, the record
+- **Motion:** page enter (8px up, 240ms) where no cover flies, the small player's bar sliding out of its cover at first sight, the record
   turning once in 12s and running out on pause, title fade per track, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
   toast slide. What fades or rises while the player moves is a layer of its own for that long. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
   so `prefers-reduced-motion` removes them.

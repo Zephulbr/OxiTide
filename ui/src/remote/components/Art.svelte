@@ -1,12 +1,20 @@
 <script lang="ts">
-  import Icon from "../../lib/components/Icon.svelte";
+  import Icon, { type IconName } from "../../lib/components/Icon.svelte";
 
   let {
     src,
     size = 48,
     round = false,
     eager = false,
-  }: { src: string; size?: number | string; round?: boolean; eager?: boolean } = $props();
+    icon = "music",
+  }: {
+    src: string;
+    size?: number | string;
+    round?: boolean;
+    eager?: boolean;
+    /// What stands there without a picture.
+    icon?: IconName;
+  } = $props();
 
   let failed = $state(false);
   $effect(() => {
@@ -21,7 +29,7 @@
   {#if src && !failed}
     <img {src} alt="" loading={eager ? "eager" : "lazy"} decoding="async" onerror={() => (failed = true)} />
   {:else}
-    <Icon name="music" size={20} />
+    <Icon name={icon} size={icon === "music" ? 20 : 34} />
   {/if}
 </span>
 

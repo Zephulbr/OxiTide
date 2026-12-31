@@ -3,14 +3,14 @@
 // this server only.
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--no-tidal] [--local] [--empty] [--sleeve] [--fixed]
-//                                     [--slow <ms>]
+//   node scripts/smoke/phone/pc.mjs [--port 4180] [--lan] [--measure] [--no-tidal] [--no-local] [--empty] [--sleeve]
+//                                     [--fixed] [--slow <ms>]
 //
 // --lan        also answers phones on the same network (private addresses only); without it, this computer alone
 // --measure    the page scrolls by itself for a minute and says how evenly (measure.js); the result is printed, and
 //              added to phone-measured.jsonl in the temporary folder
 // --no-tidal   TIDAL is signed out as a source
-// --local      a Local library is there too
+// --no-local   there is no Local library
 // --empty      nothing plays and the queue is empty
 // --sleeve     the PC draws the playing cover as a sleeve, not a record
 // --fixed      the PC's volume is fixed at 100% (exclusive output)
@@ -74,6 +74,7 @@ const albums = ALBUMS.map((title, i) => ({
   duration: 9 * 214,
   releaseDate: `${2004 + ((i * 7) % 22)}-03-14`,
   type: "ALBUM",
+  dateAdded: `2026-${String(1 + ((i * 5) % 12)).padStart(2, "0")}-11T10:00:00.000+0000`,
 }));
 const tracks = albums.flatMap((album, a) =>
   Array.from({ length: 9 }, (_, i) => ({
@@ -97,8 +98,10 @@ const playlists = ["Sunday, slowly", "Coding with the lights off", "Kitchen danc
     duration: 9000,
     squareImage: cover(80 + i),
     owned: true,
+    description: i === 0 ? "Coffee, the window open, and nowhere to be before noon." : null,
   }),
 );
+const folder = { kind: "folder", id: "made-up-folder", name: "Road trips", totalNumberOfItems: 2 };
 const mixes = Array.from({ length: 8 }, (_, i) => ({
   id: `mix${i}`,
   title: `My Mix ${i + 1}`,
@@ -121,6 +124,56 @@ const linkItem = (title, kind) => ({
   api_path: `pages/${kind}_${title.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
 });
 const shelf = (title, kind, items) => ({ title, kind, items });
+
+/// The PC's own files: other records than TIDAL's, by the same made-up bands.
+const localAlbums = Array.from({ length: 70 }, (_, i) => {
+  const artist = (i * 5 + 3) % ARTISTS.length;
+  const again = Math.floor(i / ALBUMS.length);
+  return {
+    album: `local:rec${i}`,
+    title: ALBUMS[(i * 5 + 2) % ALBUMS.length] + ["", " (Live)", " (Demos)"][again],
+    artist: ARTISTS[artist],
+    artists: [{ ref: `local:band${artist}`, name: ARTISTS[artist] }],
+    year: 1974 + ((i * 11) % 50),
+    art: cover(30 + i),
+    track_count: 8,
+    compilation: false,
+  };
+});
+const localTracks = localAlbums.flatMap((album, a) =>
+  Array.from({ length: 8 }, (_, i) => ({
+    track: `local:song${a * 8 + i}`,
+    title: WORDS[(a * 7 + i * 5 + 1) % WORDS.length],
+    artist: album.artist,
+    artists: album.artists,
+    album: album.title,
+    album_ref: album.album,
+    duration_secs: 140 + ((a * 41 + i * 59) % 200),
+    art: album.art,
+    track_number: i + 1,
+    year: album.year,
+    explicit: false,
+    // One drive is not connected.
+    available: a !== 5,
+  })),
+);
+const localArtists = ARTISTS.map((name, i) => ({ artist: `local:band${i}`, name, art: cover(110 + i) }));
+const localMixes = [
+  { id: "recent", kind: "recent", parts: {} },
+  { id: "on_repeat", kind: "on_repeat", parts: {} },
+  { id: "genre:jazz", kind: "genre", parts: { genre: "Jazz" } },
+  { id: "decade:1990", kind: "decade", parts: { decade: 1990 } },
+  { id: "artist:local:band1", kind: "artist", parts: { artist: { ref: "local:band1", name: ARTISTS[1] } } },
+].map((mix, i) => ({ ...mix, track_count: 30, covers: [cover(30 + i * 6)], artists: [] }));
+const soundMixes = [{ id: "flow:calm", kind: "flow", parts: { band: "calm" }, track_count: 25, covers: [cover(64)], artists: [] }];
+
+/// The order a Local list is asked for. The newest is the first here.
+function ordered(list, { sort, direction } = {}, nameOf) {
+  if (!sort || sort === "recently_added") return list;
+  const key = sort === "artist" ? (it) => it.artist : sort === "year" ? (it) => String(it.year) : nameOf;
+  const sorted = [...list].sort((a, b) => key(a).localeCompare(key(b)));
+  return direction === "descending" ? sorted.reverse() : sorted;
+}
 
 const home = [
   shelf("Jump back in", "MIXED_TYPES_LIST", [...albums.slice(0, 5).map(albumItem), playlistItem(playlists[0]), mixItem(mixes[1])]),
@@ -251,6 +304,20 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
     const items = list.filter((one) => nameOf(one).toLowerCase().includes(query.toLowerCase()));
     return { items: items.slice(0, 20), total: items.length };
   };
+  /// The name closest to what was typed: a letter left out or one too many still finds it.
+  const meant = (names, query) => {
+    const letters = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const wanted = letters(query);
+    const off = (name) => {
+      let [i, missed] = [0, 0];
+      for (const letter of letters(name)) {
+        if (letter === wanted[i]) i += 1;
+        else missed += 1;
+      }
+      return missed + (wanted.length - i);
+    };
+    return wanted.length < 4 ? null : (names.find((name) => off(name) <= 2) ?? null);
+  };
   const byId = (id) => tracks.find((t) => t.id === Number(id));
   const listOf = (seed, count) => Array.from({ length: count }, (_, i) => tracks[(seed * 31 + i * 7) % tracks.length]);
 
@@ -294,29 +361,64 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
     get_favorite_artists: () => artists,
     get_favorite_ids: () => ({ tracks: [...hearts], albums: [100, 101], artists: [1] }),
     get_user_playlists: () => playlists,
-    get_collection_items: () => playlists.map((p) => ({ kind: "playlist", ...p })),
+    get_collection_items: ({ folderId }) => {
+      const entries = playlists.map((p) => ({ kind: "playlist", ...p }));
+      return folderId === folder.id ? entries.slice(3) : [folder, ...entries.slice(0, 3)];
+    },
     get_history_page: (page) =>
       paged(
         listOf(9, 60).map((t, i) => ({ ...queueRow(t), started_at: Date.now() - i * 240_000, listened_ms: 200_000, completed: true })),
         page,
       ),
     get_queue_page: ({ offset, limit }) => ({ ...paged(queue, { offset, limit }), currentIndex: index, queueRev: rev }),
-    search: ({ query }) => ({
-      tracks: found(tracks, query, (t) => `${t.title} ${t.artists[0].name}`),
-      albums: found(albums, query, (a) => a.title),
-      artists: found(artists, query, (a) => a.name),
-      playlists: found(playlists, query, (p) => p.title),
-      topHit: null,
-    }),
+    search: ({ query }) => {
+      const artist = found(artists, query, (a) => a.name);
+      const album = found(albums, query, (a) => a.title);
+      // A mistyped name finds only the artist, as TIDAL's search does.
+      const typo = artist.total + album.total === 0 ? artists.find((a) => a.name === meant(ARTISTS, query)) : null;
+      const top = typo ?? artist.items[0];
+      return {
+        tracks: found(tracks, query, (t) => `${t.title} ${t.artists[0].name}`),
+        albums: album,
+        artists: typo ? { items: [typo], total: 1 } : artist,
+        playlists: found(playlists, query, (p) => p.title),
+        topHit: top ? { kind: "artist", item: top } : album.items[0] ? { kind: "album", item: album.items[0] } : null,
+      };
+    },
+    search_source: ({ query, limit = 20 }) => {
+      const hits = (text) => ({
+        tracks: localTracks.filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(text.toLowerCase())).slice(0, limit),
+        albums: localAlbums.filter((a) => a.title.toLowerCase().includes(text.toLowerCase())).slice(0, limit),
+        artists: localArtists.filter((a) => a.name.toLowerCase().includes(text.toLowerCase())).slice(0, limit),
+        genres: [],
+      });
+      const own = hits(query);
+      if (own.tracks.length + own.albums.length + own.artists.length > 0) return own;
+      const corrected = meant([...ARTISTS, ...ALBUMS], query);
+      return corrected ? { ...hits(corrected), corrected } : own;
+    },
     remote_cast_devices: () => [],
-    library_albums: ({ query }) =>
-      paged(
-        albums.map((a) => ({ album: `local:rec${a.id}`, title: a.title, artist: a.artists[0].name, year: Number(a.releaseDate.slice(0, 4)), art: a.cover, track_count: 9 })),
-        query?.page ?? {},
-      ),
-    library_artists: ({ query }) => paged(artists.map((a) => ({ artist: `local:band${a.id}`, name: a.name, art: a.picture })), query?.page ?? {}),
-    local_mixes: () => [],
-    local_sound_mixes: () => ({ state: "off", mixes: [] }),
+    library_albums: ({ query }) => paged(ordered(localAlbums, query, (a) => a.title), query?.page ?? {}),
+    library_artists: ({ query }) => paged(ordered(localArtists, query, (a) => a.name), query?.page ?? {}),
+    library_tracks: ({ query }) => {
+      const own = localTracks.filter((t) => !query?.artist || t.artists[0].ref === query.artist);
+      return paged(ordered(own, query, (t) => (query.sort === "album" ? t.album : t.title)), query?.page ?? {});
+    },
+    library_album: ({ album }) => ({
+      album: localAlbums.find((a) => a.album === album) ?? localAlbums[0],
+      tracks: localTracks.filter((t) => t.album_ref === album),
+    }),
+    library_artist: ({ artist }) => ({
+      artist: localArtists.find((a) => a.artist === artist) ?? localArtists[0],
+      albums: localAlbums.filter((a) => a.artists[0].ref === artist),
+    }),
+    local_mixes: () => localMixes,
+    local_sound_mixes: () => ({ shelves: soundMixes, analysed: 560, needed: 20 }),
+    local_mix: ({ id, page }) => {
+      const mix = [...localMixes, ...soundMixes].find((m) => m.id === id) ?? localMixes[0];
+      const rows = Array.from({ length: mix.track_count }, (_, i) => localTracks[(id.length * 29 + i * 11) % localTracks.length]);
+      return { mix, items: paged(rows, page), reason: null };
+    },
   };
 
   const writes = {
@@ -511,7 +613,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await appendFile(keep, `${JSON.stringify({ at: new Date().toISOString(), ...found })}\n`);
   };
   const pc = createPc({
-    tidal: !has("--no-tidal"), local: has("--local"), empty: has("--empty"), sleeve: has("--sleeve"), fixed: has("--fixed"),
+    tidal: !has("--no-tidal"), local: !has("--no-local"), empty: has("--empty"), sleeve: has("--sleeve"), fixed: has("--fixed"),
     slow: value("--slow", 40),
     loaded, measured: has("--measure") ? measured : null,
   });

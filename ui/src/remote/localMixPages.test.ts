@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import type { LocalMixShelf, SourceInfo, TrackSummary } from "../lib/api";
-import { RemoteActions } from "./actions.svelte";
-import type { RemoteApi } from "./api";
-import { REMOTE_KEY, type Remote } from "./context";
-import Library from "./pages/Library.svelte";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/svelte";
+import type { LocalMixShelf, TrackSummary } from "../lib/api";
+import { LOCAL, mount, type FakeApi } from "./pageFixture";
+import Feed from "./pages/Feed.svelte";
 import LocalMix from "./pages/LocalMix.svelte";
-import LocalMixes from "./pages/LocalMixes.svelte";
+import Mixes from "./pages/Mixes.svelte";
 import { hrefFor, parseHash } from "./routes";
 
 const HASH = "aabcdefghijklmnopqrstuvwxy2";
@@ -31,11 +29,7 @@ function track(n: number, patch: Partial<TrackSummary> = {}): TrackSummary {
 
 const noSound = () => vi.fn(async () => ({ shelves: [], analysed: 0, needed: 7 }));
 
-function mount(component: Parameters<typeof render>[0], api: Partial<Record<keyof RemoteApi, unknown>>, props = {}) {
-  const full = api as unknown as RemoteApi;
-  const fake: Remote = { api: full, store: { state: { current: null } } as never, actions: new RemoteActions(full) };
-  return render(component, { props, context: new Map([[REMOTE_KEY, fake]]) });
-}
+const mixes = (api: FakeApi) => mount(Mixes, api, { of: "local" });
 
 describe("the phone's mix routes", () => {
   it("builds and reads back an id with a colon, spaces, a slash and non-ASCII text", () => {
@@ -55,20 +49,14 @@ describe("the phone's mix routes", () => {
   });
 });
 
-describe("Library", () => {
-  it("lists Local's mixes beside its albums and artists", async () => {
-    const info = (key: string, state: SourceInfo["state"]): SourceInfo => ({
-      key,
-      kind: key === "tidal" ? "tidal" : "local",
-      name: key,
-      state,
-      activity: { kind: "none" },
-      caps: { search: true, library: true, favorites: true, lyrics: false, artwork: false, tag_editing: false },
-    });
-    mount(Library, { getSources: vi.fn(async () => [info("tidal", "ready"), info("local", "ready")]) });
-    expect(await screen.findByText("Local mixes")).toBeTruthy();
-    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
-    expect(hrefs.slice(0, 3)).toEqual(["#/local/albums", "#/local/artists", "#/local/mixes"]);
+describe("Home without TIDAL", () => {
+  it("shows Local's mixes, and none of TIDAL's lists", async () => {
+    const getHome = vi.fn();
+    const api = { getHome, localMixes: async () => [shelf("recent", "recent")], localSoundMixes: noSound() };
+    mount(Feed, api, { source: "home" }, [LOCAL]);
+    expect((await screen.findByRole("link", { name: /Recently added/ })).getAttribute("href")).toBe("#/local/mix/recent");
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(getHome).not.toHaveBeenCalled();
   });
 });
 
@@ -79,7 +67,7 @@ describe("Local mixes", () => {
       shelf("genre", "genre:drum and bass", { genre: "Drum and Bass" }),
       shelf("decade", "decade:1990", { decade: 1990 }),
     ]);
-    mount(LocalMixes, { localMixes, localSoundMixes: noSound() });
+    mixes({ localMixes, localSoundMixes: noSound() });
     expect(await screen.findByText("Recently added")).toBeTruthy();
     expect(screen.getByText("Drum and Bass mix")).toBeTruthy();
     expect(screen.getByText("The 1990s")).toBeTruthy();
@@ -91,7 +79,7 @@ describe("Local mixes", () => {
   });
 
   it("says so when there is no shelf", async () => {
-    mount(LocalMixes, { localMixes: vi.fn(async () => []), localSoundMixes: noSound() });
+    mixes({ localMixes: vi.fn(async () => []), localSoundMixes: noSound() });
     expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
   });
 
@@ -104,7 +92,7 @@ describe("Local mixes", () => {
       analysed: 7,
       needed: 7,
     }));
-    mount(LocalMixes, { localMixes: vi.fn(async () => [shelf("recent", "recent")]), localSoundMixes });
+    mixes({ localMixes: vi.fn(async () => [shelf("recent", "recent")]), localSoundMixes });
     expect(await screen.findByText("Similar to Blue in Green")).toBeTruthy();
     expect(screen.getByText("Calm flow")).toBeTruthy();
     const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
@@ -112,7 +100,7 @@ describe("Local mixes", () => {
   });
 
   it("still lists the others when the mixes by sound cannot be read", async () => {
-    mount(LocalMixes, {
+    mixes({
       localMixes: vi.fn(async () => [shelf("recent", "recent")]),
       localSoundMixes: vi.fn(async () => Promise.reject(new Error("timeout: no answer"))),
     });
@@ -162,7 +150,7 @@ describe("A Local mix", () => {
     mount(LocalMix, { localMix, playTracks }, { id: "genre:jazz" });
     expect(await screen.findByText("Song 1")).toBeTruthy();
     expect(localMix).toHaveBeenCalledWith("genre:jazz", { offset: 0, limit: 200 });
-    expect(screen.getByText("Jazz mix")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Jazz mix" })).toBeTruthy();
     expect(screen.getByText(/Unavailable/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: /^Play$/ }));
     await waitFor(() => expect(playTracks).toHaveBeenCalledTimes(1));

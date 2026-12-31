@@ -24,8 +24,13 @@
     <ul>
       {#each sheet.items as item, i (`${item.label}-${i}`)}
         <li>
-          <button disabled={item.disabled} onclick={() => actions.runSheet(item)}>
-            <Icon name={item.icon} size={20} />
+          <button
+            disabled={item.disabled}
+            class:chosen={item.chosen}
+            aria-pressed={item.chosen}
+            onclick={() => actions.runSheet(item)}
+          >
+            {#if item.chosen === false}<span class="none"></span>{:else}<Icon name={item.icon} size={20} />{/if}
             {#if item.detail}
               <span class="two">
                 <span class="ellipsis">{item.label}</span>
@@ -90,6 +95,13 @@
     min-height: 48px;
     padding: 0 4px;
     text-align: left;
+  }
+  li .chosen {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .none {
+    width: 20px;
   }
   li button:disabled {
     opacity: 0.55;

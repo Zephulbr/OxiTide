@@ -2,19 +2,25 @@
   import { flushSync, onMount, untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { useFrame } from "../context";
+  import type { Flights } from "../coverFlight";
   import { clamp } from "../dock";
   import { drags, type Drags } from "../drags";
-  import { meaning, swiped, tabRule } from "../gestures";
+  import { meaning, swiped, SWIPES, tabRule } from "../gestures";
   import { motion } from "../motion";
   import type { OpenPage } from "../nav.svelte";
   import { TABS, type Tab } from "../routes";
   import { GLIDE, Glide } from "../shell";
+  import { songAt, type Song } from "../songs";
 
   /// The pages (RM2-D5, D6): the three tabs beside each other, and what is open over them. All of them stay loaded,
   /// each at its own place, and one is shown. The document itself scrolls, so the browser's address bar hides; the
   /// page beside is laid over at the place it was left while a finger brings it in. (Tried on the owner's phone:
   /// `plans/notes/2026-12-31-v2.1-phone-shell-spike.md`.)
-  let { tab: tabPage, page: openPage }: { tab: Snippet<[Tab]>; page: Snippet<[OpenPage]> } = $props();
+  let {
+    tab: tabPage,
+    page: openPage,
+    flights,
+  }: { tab: Snippet<[Tab]>; page: Snippet<[OpenPage]>; flights: Flights } = $props();
 
   const { nav, shell } = useFrame();
 
@@ -31,22 +37,41 @@
   /// Where a page was left.
   const kept = new Map<string, number>();
   let shown = untrack(() => top);
+  /// The page before this one: its cover on the way back, the link that opened it, and whether keys brought us here.
+  let before: { leaving: ReturnType<Flights["leave"]>; link: HTMLElement | null; keyed: boolean } | null = null;
 
   $effect.pre(() => {
     const next = top;
     if (next === shown) return;
     kept.set(shown, window.scrollY);
+    const back = kept.has(next) && !isTab(shown) && !nav.pages.some((page) => page.key === shown);
+    before = {
+      leaving: back ? flights.leave(shown, els[shown] ?? null) : null,
+      link: back ? flights.link(shown) : null,
+      keyed: document.activeElement?.matches(":focus-visible") ?? false,
+    };
     shown = next;
   });
+
+  const isTab = (key: string) => (TABS as readonly string[]).includes(key);
+
+  /// A page that comes up, or is there again. Its keys are where the reader was going, or has been.
+  function show(key: string, page: HTMLElement, again: boolean) {
+    if (again) flights.back(page, before?.leaving ?? null);
+    else flights.arrive(key, page);
+    const link = before?.link;
+    const goal = again ? (link && page.contains(link) ? link : null) : page.querySelector<HTMLElement>(".back");
+    goal?.focus({ preventScroll: true, focusVisible: before?.keyed ?? false } as FocusOptions);
+  }
 
   let first = true;
   $effect(() => {
     const key = top;
     untrack(() => {
       loaded.add(nav.tab);
-      for (const old of kept.keys()) {
-        if (!(TABS as readonly string[]).includes(old) && !nav.pages.some((page) => page.key === old)) kept.delete(old);
-      }
+      const again = kept.has(key);
+      for (const old of kept.keys()) if (!isTab(old) && !nav.pages.some((page) => page.key === old)) kept.delete(old);
+      flights.keep(nav.pages.map((page) => page.key));
       if (first) {
         first = false;
         shell.arrived(window.scrollY);
@@ -54,31 +79,35 @@
       }
       window.scrollTo(0, kept.get(key) ?? 0);
       shell.arrived(window.scrollY);
-      if (!swipe && motion(1) > 0) {
-        els[key]?.animate?.([{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "none" }], {
-          duration: 240,
-          easing: "cubic-bezier(0.2, 0.7, 0.3, 1)",
-        });
-      }
+      const page = els[key];
+      if (page && !swipe) show(key, page, again);
+      before = null;
     });
   });
 
-  // The plate on the tabs. A swipe has it already.
+  // The plate on the tabs, and Explore's search bar. A swipe has them already.
   let placed = false;
   $effect(() => {
     const at = TABS.indexOf(nav.tab);
+    const search = nav.tab === "explore" && !nav.top ? 1 : 0;
     untrack(() => {
-      if (!placed) shell.tab.set(at);
-      else if (!swipe) shell.tab.to(at, 300, GLIDE);
+      if (!placed) {
+        shell.tab.set(at);
+        shell.search.set(search);
+      } else if (!swipe) {
+        shell.tab.to(at, 300, GLIDE);
+        shell.search.to(search, 300, GLIDE);
+      }
       placed = true;
     });
   });
 
-  export function toTop(tab: Tab) {
+  /// To the top of the page. True when it was there already.
+  export function toTop(): boolean {
+    const there = window.scrollY < 1;
     window.scrollTo({ top: 0, behavior: motion(1) > 0 ? "smooth" : "auto" });
     shell.hide(0);
-    // At the top already: Explore's key goes on to its search box.
-    if (window.scrollY < 1) els[tab]?.querySelector<HTMLElement>("input[type='search']")?.focus();
+    return there;
   }
 
   /// A tab's page is about to be made anew: it starts at its top.
@@ -159,7 +188,12 @@
     const own = els[from];
     if (own) own.style.transform = `translateX(${dx.toFixed(1)}px)`;
     if (swipe.el) swipe.el.style.transform = `translateX(${(dx + (dx < 0 ? width : -width)).toFixed(1)}px)`;
-    shell.tab.set(clamp(at - dx / width, 0, TABS.length - 1));
+    along(clamp(at - dx / width, 0, TABS.length - 1));
+  }
+
+  function along(at: number) {
+    shell.tab.set(at);
+    shell.search.set(Math.max(0, 1 - Math.abs(at - TABS.indexOf("explore"))));
   }
 
   function release(el: HTMLElement | null) {
@@ -179,13 +213,22 @@
     release(el);
     stage?.classList.remove("swiping");
     swipe = null;
-    shell.tab.set(TABS.indexOf(nav.tab));
+    along(TABS.indexOf(nav.tab));
   }
+
+  /// The song a finger pulls (RM2-D23).
+  let song: Song | null = null;
 
   const swipes: Drags = {
     claim(finger, start) {
-      if (!stage || meaning("page", finger.axis!, finger.sign, { lone: false, onTab: !nav.top }) !== "tab") return false;
-      if (scrollsItself(start)) return false;
+      if (!stage || scrollsItself(start)) return false;
+      const on = songAt(start);
+      const move = meaning(on ? "song" : "page", finger.axis!, finger.sign, { lone: false, onTab: !nav.top });
+      if (move === "add") {
+        song = on;
+        return true;
+      }
+      if (move !== "tab") return false;
       settle();
       TABS.forEach((tab) => loaded.add(tab));
       flushSync();
@@ -196,12 +239,15 @@
       return true;
     },
     drag(finger) {
+      song?.pull(finger.dx);
       if (!swipe) return;
       const beside = TABS[TABS.indexOf(swipe.from) + (finger.dx < 0 ? 1 : -1)];
       // Beyond the first and the last the page only gives a little.
       slid.set(beside ? clamp(finger.dx, -swipe.width, swipe.width) : finger.dx * 0.2);
     },
     end(finger, time, lifted) {
+      song?.drop(lifted && swiped(SWIPES.add, finger.dx, finger.speed("x", time)) > 0);
+      song = null;
       if (!swipe) return;
       const { width, to } = swipe;
       const way = lifted && to ? swiped(tabRule(width), finger.dx, finger.speed("x", time)) : 0;
@@ -209,6 +255,12 @@
       swipe.through = way !== 0;
       const ms = Math.max(140, 300 * Math.sqrt(Math.abs(goal - slid.at) / width));
       slid.to(goal, ms, undefined, settle);
+    },
+    /// Its menu opens for a finger that rests on a song (RM2-D15). The dots have it already.
+    hold(start) {
+      const on = start.closest(".icon-btn") ? null : songAt(start);
+      on?.menu();
+      return on !== null;
     },
   };
 </script>
@@ -266,6 +318,10 @@
   }
   main:global(.swiping) .sheet:is(.top, :global(.beside)) {
     will-change: transform;
+  }
+  /* A list that is out of sight loads no further. */
+  .sheet:not(.top) :global(.sentinel) {
+    display: none;
   }
   /* A page under others keeps its place in every list, but nothing of it is laid out. */
   .over:not(.top) {

@@ -28,6 +28,8 @@ const SHARED = new Set([
   "src/lib/pageLinks.ts",
   // List-filter text folding ("ac dc" finds AC/DC), shared with the desktop.
   "src/lib/searchText.ts",
+  // The best match and the corrected spelling of a search, shared with the desktop.
+  "src/lib/searchHits.ts",
   // What a mistyped filter meant, shared with the desktop.
   "src/lib/closestQuery.ts",
 

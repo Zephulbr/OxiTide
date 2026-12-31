@@ -7,28 +7,22 @@ import type { RemoteApi } from "./api";
 import Lyrics from "./components/Lyrics.svelte";
 import Player from "./components/Player.svelte";
 import { FRAME_KEY, REMOTE_KEY } from "./context";
-import Favorites from "./pages/Favorites.svelte";
+import { choose, fakeRemote, type FakeApi } from "./pageFixture";
+import Explore from "./pages/Explore.svelte";
 import Feed from "./pages/Feed.svelte";
 import Playlist from "./pages/Playlist.svelte";
-import Search from "./pages/Search.svelte";
+import Songs from "./pages/Songs.svelte";
 import TidalPage from "./pages/TidalPage.svelte";
 import { noStandIns, openFrame, standInForLayout } from "./playerFixture";
-import { RemoteStore } from "./store.svelte";
 
 /// Phone views against a fake API: the context every page reads.
-function setup(api: Partial<RemoteApi>) {
-  const full = api as RemoteApi;
-  const store = new RemoteStore({
-    call: async () => {
-      throw new Error("no rpc in tests");
-    },
-  });
-  const actions = new RemoteActions(full);
+function setup(api: FakeApi) {
+  const remote = fakeRemote(api);
   const context = new Map<unknown, unknown>([
-    [REMOTE_KEY, { api: full, store, actions }],
+    [REMOTE_KEY, remote],
     [FRAME_KEY, openFrame()],
   ]);
-  return { store, actions, context };
+  return { ...remote, context };
 }
 
 function remoteState(patch: Partial<RemoteState> = {}): RemoteState {
@@ -142,7 +136,7 @@ describe("Explore", () => {
   // TIDAL sends genres and moods without artwork: they were blank, dead cards.
   it("shows genres as name tiles that open their page", async () => {
     const { context } = setup({ getExplore: async () => explore });
-    render(Search, { context });
+    render(Explore, { context });
     const genres = await screen.findByRole("list", { name: "Genres" });
     expect([...genres.querySelectorAll("button")].map((b) => [b.textContent?.trim(), b.disabled])).toEqual([
       ["Hip-Hop", false],
@@ -152,27 +146,25 @@ describe("Explore", () => {
     expect(location.hash).toBe("#/page/genre_hip_hop/Hip-Hop");
   });
 
-  it("makes way for what you search, and is back at once when the box is empty", async () => {
+  it("makes way for what you search, and is back at once when nothing is typed", async () => {
     const getExplore = vi.fn(async () => explore);
     const list = { items: [], total: 0, limit: 20, offset: 0 };
-    const search = vi.fn(async () => ({ tracks: { ...list, items: [track(4, "Found")] }, albums: list, artists: list, playlists: list }));
-    const { context } = setup({ getExplore, search: search as never });
-    render(Search, { context });
+    const answer = async () => ({ tracks: { ...list, items: [track(4, "Found")] }, albums: list, artists: list, playlists: list });
+    const { context, search } = setup({ getExplore, search: answer });
+    render(Explore, { context });
     const genres = await screen.findByRole("list", { name: "Genres" });
-    // The keyboard comes with a tap on the box, not with the tab.
-    expect(document.activeElement).toBe(document.body);
-    await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "fou" } });
-    expect(genres.closest("[hidden]")).not.toBeNull();
-    await screen.findByText("Found");
-    await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(genres.closest("[hidden]")).toBeNull();
+    search.type("fou");
+    await waitFor(() => expect(genres.closest("[hidden]")).not.toBeNull());
+    await screen.findByRole("button", { name: "Play Found by Artist" });
+    search.type("");
+    await waitFor(() => expect(genres.closest("[hidden]")).toBeNull());
     expect(screen.queryByText("Found")).toBeNull();
     expect(getExplore).toHaveBeenCalledTimes(1);
   });
 
   it("leaves out video pages and has no dead promotions", async () => {
     const { context } = setup({ getExplore: async () => explore });
-    render(Search, { context });
+    render(Explore, { context });
     await screen.findByText("Genres");
     expect(screen.queryByText("Videos")).toBeNull();
     const hrefOf = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
@@ -224,7 +216,7 @@ describe("paged lists", () => {
     const run = new Set(Array.from({ length: 248 }, (_, k) => 1000 + k));
     const { fetch, offsets } = tidalList(3367, run, veilTitle);
     const { context } = setup({ getFavoriteTracksPage: fetch });
-    render(Favorites, { props: { kind: "tracks" }, context });
+    render(Songs, { props: { of: "tidal" }, context });
     await fireEvent.input(await screen.findByRole("searchbox"), { target: { value: "veil" } });
     await screen.findByText("Veil 3300", {}, { timeout: 15_000 });
     await waitFor(() => expect(screen.queryByText("Loading all tracks…")).toBeNull());
@@ -240,8 +232,10 @@ describe("paged lists", () => {
     const enqueue = vi.fn(async () => {});
     const { context, actions } = setup({ getFavoriteTracksPage: fetch });
     actions.enqueue = enqueue;
-    render(Favorites, { props: { kind: "tracks" }, context });
-    await fireEvent.click(await screen.findByRole("button", { name: "Add all to queue" }));
+    render(Songs, { props: { of: "tidal" }, context });
+    await screen.findByText("Song 0");
+    await fireEvent.click(screen.getByRole("button", { name: "More for Tracks" }));
+    void choose({ actions }, "Add all to queue");
     await waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1), { timeout: 15_000 });
     const rows = (enqueue.mock.calls[0] as unknown as [{ trackId: string }[]])[0];
     expect(rows).toHaveLength(1367 - 248);
@@ -255,7 +249,7 @@ describe("paged lists", () => {
     const { fetch } = tidalList(450, gap, (i) => `Song ${i}`);
     const playPageItems = vi.fn(async () => {});
     const { context } = setup({ getFavoriteTracksPage: fetch, playPageItems });
-    render(Favorites, { props: { kind: "tracks" }, context });
+    render(Songs, { props: { of: "tidal" }, context });
     await fireEvent.click(await screen.findByRole("button", { name: "Play Song 10 by Artist" }));
     await waitFor(() => expect(playPageItems).toHaveBeenCalledTimes(1), { timeout: 15_000 });
     const [items, start, shuffle] = playPageItems.mock.calls[0] as unknown as [{ id: number }[], number, boolean];
@@ -268,7 +262,7 @@ describe("paged lists", () => {
     const { fetch } = tidalList(450, new Set(), veilTitle);
     const playPageItems = vi.fn(async () => {});
     const { context } = setup({ getFavoriteTracksPage: fetch, playPageItems });
-    render(Favorites, { props: { kind: "tracks" }, context });
+    render(Songs, { props: { of: "tidal" }, context });
     await fireEvent.input(await screen.findByRole("searchbox"), { target: { value: "veil" } });
     await fireEvent.click(await screen.findByRole("button", { name: "Play Veil 5 by Artist" }));
     await waitFor(() => expect(playPageItems).toHaveBeenCalledTimes(1), { timeout: 15_000 });
@@ -285,7 +279,7 @@ describe("paged lists", () => {
       limit,
     }));
     const getPlaylist = vi.fn(async () => ({ uuid: "abc", title: "Mine", numberOfTracks: 3 }));
-    const { context } = setup({ getPlaylistTracksPage, getPlaylist } as unknown as Partial<RemoteApi>);
+    const { context } = setup({ getPlaylistTracksPage, getPlaylist });
     render(Playlist, { props: { id: "abc" }, context });
     await screen.findByText("Once");
     expect(screen.getAllByText("Twice")).toHaveLength(2);
@@ -324,27 +318,5 @@ describe("play", () => {
     expect(items[0].id).toBe(1);
     expect(items).toHaveLength(5000);
     expect(start).toBe(10);
-  });
-});
-
-describe("search", () => {
-  it("drops a reply that lands after the box was cleared", async () => {
-    let reply: (value: unknown) => void = () => {};
-    const search = vi.fn(() => new Promise((resolve) => (reply = resolve)));
-    const { context } = setup({ search } as Partial<RemoteApi>);
-    render(Search, { context });
-    const box = screen.getByRole("searchbox");
-    await fireEvent.input(box, { target: { value: "veil" } });
-    await waitFor(() => expect(search).toHaveBeenCalledTimes(1), { timeout: 2000 });
-    await fireEvent.input(box, { target: { value: "" } });
-    reply({
-      tracks: { items: [track(1, "Liar Veil")] },
-      artists: { items: [] },
-      albums: { items: [] },
-      playlists: { items: [] },
-    });
-    await sleep(0);
-    expect(screen.queryByText("Liar Veil")).toBeNull();
-    expect(screen.queryByText(/Searching/)).toBeNull();
   });
 });

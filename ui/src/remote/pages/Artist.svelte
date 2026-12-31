@@ -1,17 +1,18 @@
 <script lang="ts">
-  import Icon from "../../lib/components/Icon.svelte";
-  import DetailHead from "../components/DetailHead.svelte";
+  import { tidalDtoRef } from "../../lib/refs";
   import Loader from "../components/Loader.svelte";
+  import PageHead from "../components/PageHead.svelte";
   import Shelf from "../components/Shelf.svelte";
   import TrackRow from "../components/TrackRow.svelte";
   import { useRemote } from "../context";
   import { albumTile, artistImage, artistTile, fromTrack } from "../convert";
-  import { tidalDtoRef } from "../../lib/refs";
+  import type { Seed } from "../coverFlight";
   import { t } from "../i18n.svelte";
+  import { SongList } from "../songList.svelte";
 
-  let { id }: { id: number } = $props();
-  const { api, actions, store } = useRemote();
-  const playingId = $derived(store.state?.current?.trackId ?? null);
+  let { id, seed = null }: { id: number; seed?: Seed | null } = $props();
+  const remote = useRemote();
+  const { api, actions } = remote;
 
   async function load() {
     void actions.ensureFavorites();
@@ -25,6 +26,9 @@
     return { artist, top: top.items.map(fromTrack), albums, singles, similar };
   }
 
+  let found = $state.raw<Awaited<ReturnType<typeof load>> | null>(null);
+  const list = new SongList(remote, () => found?.top ?? []);
+
   async function radio() {
     try {
       const tracks = await api.getArtistRadio(id);
@@ -36,31 +40,22 @@
 </script>
 
 <div class="page">
-  <Loader {load} key={id}>
-    {#snippet children({ artist, top, albums, singles, similar })}
-      <DetailHead
-        image={artistImage(artist)}
-        title={artist.name}
-        kind={t("kind.artist")}
-        round
-        favorite={actions.favArtists.has(tidalDtoRef(artist.id))}
-        ontogglefavorite={() => actions.toggleArtist(tidalDtoRef(artist.id))}
-      >
-        <button class="pill primary" disabled={top.length === 0} onclick={() => actions.play(top, 0)}>
-          <Icon name="play" size={18} /> {t("np.play")}
-        </button>
-        <button class="pill" onclick={radio}><Icon name="radio" size={18} /> {t("artist.radio")}</button>
-      </DetailHead>
+  <PageHead
+    look="picture"
+    {seed}
+    title={found?.artist.name ?? ""}
+    image={found ? artistImage(found.artist) : ""}
+    {list}
+    second={{ label: t("artist.radio"), icon: "radio", run: radio }}
+    favorite={actions.favArtists.has(tidalDtoRef(id))}
+    onfavorite={() => actions.toggleArtist(tidalDtoRef(id))}
+  />
+  <Loader {load} key={id} bind:value={found}>
+    {#snippet children({ top, albums, singles, similar })}
       {#if top.length > 0}
         <h2 class="section-title">{t("artist.topTracks")}</h2>
         {#each top as row, i (row.trackId)}
-          <TrackRow
-            track={row}
-            index={i}
-            active={row.trackId === playingId}
-            onplay={() => actions.play(top, i)}
-            onmenu={() => actions.openTrack(row)}
-          />
+          <TrackRow track={row} index={i} onplay={() => list.playRow(row)} />
         {/each}
       {/if}
       {#if albums.length > 0}<Shelf title={t("library.albums")} tiles={albums.map(albumTile)} />{/if}

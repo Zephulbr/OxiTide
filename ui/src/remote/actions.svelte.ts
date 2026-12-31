@@ -9,10 +9,12 @@ import { t } from "./i18n.svelte";
 
 export interface SheetItem {
   label: string;
-  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x" | "speaker" | "settings";
+  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x" | "speaker" | "settings" | "check";
   /// A second, muted line.
   detail?: string;
   disabled?: boolean;
+  /// One of several, and whether it is the one in use.
+  chosen?: boolean;
   run: () => void | Promise<void>;
 }
 
@@ -24,6 +26,12 @@ export interface Sheet {
   settings?: boolean;
 }
 
+/// What a message offers to do about it.
+export interface ToastKey {
+  label: string;
+  run: () => void | Promise<void>;
+}
+
 const MAX_TRACKS = 5000;
 
 /// Shared row actions for every page: play, queue, favorites, playlists,
@@ -31,6 +39,7 @@ const MAX_TRACKS = 5000;
 /// TIDAL-only writes convert with `tidalId`.
 export class RemoteActions {
   toast = $state("");
+  toastKey = $state.raw<ToastKey | null>(null);
   sheet = $state<Sheet | null>(null);
   readonly favTracks = new SvelteSet<Ref>();
   readonly favAlbums = new SvelteSet<Ref>();
@@ -51,10 +60,19 @@ export class RemoteActions {
 
   constructor(readonly api: RemoteApi) {}
 
-  notify(text: string) {
+  notify(text: string, key: ToastKey | null = null) {
     this.toast = text;
+    this.toastKey = key;
     if (this.toastTimer) clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ""), 3500);
+    // With something to press there has to be time to.
+    this.toastTimer = setTimeout(() => (this.toast = ""), key ? 6000 : 3500);
+  }
+
+  async runToast() {
+    const key = this.toastKey;
+    this.toast = "";
+    this.toastKey = null;
+    await key?.run();
   }
 
   fail(error: unknown) {
@@ -190,7 +208,24 @@ export class RemoteActions {
     }
     try {
       await this.api.queuePlayNext(queued.map(toQueueItem));
-      this.notify(t("toast.playsNext", { count: queued.length }));
+      const [only] = queued;
+      const undo = { label: t("common.undo"), run: () => this.takeBack(only.trackId) };
+      this.notify(t("toast.playsNext", { count: queued.length }), queued.length === 1 ? undo : null);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /// Takes the track out again that was just put next. Only while it is still the row after the one that plays: by
+  /// then another phone, or the PC, may have changed the queue.
+  private async takeBack(track: TrackRef) {
+    try {
+      const { currentIndex } = await this.api.getState();
+      const at = (currentIndex ?? -1) + 1;
+      const { items } = await this.api.getQueuePage(at, 1);
+      if (currentIndex === null || items[0]?.track_id !== track) return this.notify(t("toast.notNext"));
+      await this.api.queueRemove(at);
+      this.notify(t("toast.takenBack"));
     } catch (e) {
       this.fail(e);
     }
@@ -239,10 +274,13 @@ export class RemoteActions {
       items.push({ label: t("menu.goToArtist"), icon: "music", run: () => this.go(hrefFor(artistRoute)) });
     }
     if (playing) {
-      const settings: Sheet = { title: t("settings.title"), items: [], settings: true };
-      items.push({ label: settings.title, icon: "settings", run: () => void (this.sheet = settings) });
+      items.push({ label: t("settings.title"), icon: "settings", run: () => this.openSettings() });
     }
     this.sheet = { title: row.title, subtitle: row.artist, items };
+  }
+
+  openSettings() {
+    this.sheet = { title: t("settings.title"), items: [], settings: true };
   }
 
   /// Owned playlists, then "add" (duplicates skipped by the PC). One call

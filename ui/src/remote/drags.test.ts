@@ -130,6 +130,27 @@ describe("drags", () => {
     expect(h.claim).not.toHaveBeenCalled();
   });
 
+  it("swallows that tap on what has opened under the finger too, and only that one", () => {
+    use(handlers({ hold: () => true }));
+    const scrim = document.body.appendChild(document.createElement("i"));
+    const shut = vi.fn();
+    scrim.addEventListener("click", shut);
+    send("pointerdown", 100, 100, 0);
+    vi.advanceTimersByTime(HOLD_MS);
+    // A second finger is nobody's.
+    scrim.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 2, isPrimary: false }));
+    scrim.click();
+    expect(shut).not.toHaveBeenCalled();
+    scrim.click();
+    expect(shut).toHaveBeenCalledOnce();
+    // No tap came at the end of this one, so the next is meant.
+    send("pointerdown", 100, 100, 1000);
+    vi.advanceTimersByTime(HOLD_MS);
+    scrim.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
+    scrim.click();
+    expect(shut).toHaveBeenCalledTimes(2);
+  });
+
   it("does not hold a finger that moved or lifted", () => {
     const hold = vi.fn(() => true);
     use(handlers({ hold, claim: () => false }));

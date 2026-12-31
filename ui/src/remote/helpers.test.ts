@@ -59,8 +59,8 @@ describe("routes", () => {
       { name: "search" },
       { name: "home" },
       { name: "library" },
-      { name: "favorites", kind: "albums" },
-      { name: "playlists", folder: "root" },
+      { name: "favorites", kind: "tracks" },
+      { name: "favorites", kind: "mixes" },
       { name: "playlists", folder: "abc-123" },
       { name: "album", id: 42 },
       { name: "artist", id: 7 },
@@ -83,6 +83,12 @@ describe("routes", () => {
     }
   });
 
+  it("opens the Library for the lists that are its own shelves now", () => {
+    for (const old of ["#/favorites/albums", "#/favorites/artists", "#/playlists", "#/playlists/root", "#/local/albums", "#/local/artists"]) {
+      expect(parseHash(old), old).toEqual({ name: "library" });
+    }
+  });
+
   it("maps feed items and tabs", () => {
     const item = (item_type: string, id: string): PageItem => ({ id, title: "t", item_type });
     expect(routeForItem(item("ALBUM", "12"))).toEqual({ name: "album", id: 12 });
@@ -93,8 +99,8 @@ describe("routes", () => {
   });
 
   it("knows the tab a page opened by its address lies over", () => {
-    expect(tabFor({ name: "favorites", kind: "albums" })).toBe("#/library");
-    expect(tabFor({ name: "playlists", folder: "root" })).toBe("#/library");
+    expect(tabFor({ name: "favorites", kind: "tracks" })).toBe("#/library");
+    expect(tabFor({ name: "playlists", folder: "abc-123" })).toBe("#/library");
     expect(tabFor({ name: "local-artist", id: "x" })).toBe("#/library");
     expect(tabFor({ name: "page", path: "pages/genre_jazz", title: "Jazz" })).toBe("#/explore");
     expect(tabFor({ name: "history" })).toBe("#/library");

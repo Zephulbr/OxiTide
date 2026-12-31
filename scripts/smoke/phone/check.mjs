@@ -2,12 +2,12 @@
 // it with the measures of the spec (2026-12-31-oxitide-phone-remote-2-design.md, §5).
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/check.mjs [--browser chromium|firefox] [--width 385] [--part shell|player] [--shots <dir>]
+//   node scripts/smoke/phone/check.mjs [--browser chromium|firefox] [--width 385] [--part shell|player|pages] [--shots <dir>]
 //
 // Exit code 0 when every check holds. A headless browser has no address bar, no keyboard and no edge of the screen
 // that means Back: those, and how smooth it is, only a phone can show. A finger made by Firefox's test interface
-// scrolls the document but no box inside it (a bare page with one box shows the same), so that check is left out there.
-// Its pictures (--shots) are also drawn without the blur behind the glass.
+// scrolls nothing (nor does it on a bare page), so there the page is scrolled by its scrollbar, which lies at the side
+// where the finger goes down, and what a finger scrolls elsewhere is left out. Firefox's pictures (--shots) are also drawn without the blur behind the glass.
 
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -22,11 +22,17 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : n
 const shots = option("--shots");
 /// The smallest phone still sold, a common small one, the owner's, a large one. The heights are with the address bar.
 const SCREENS = [[320, 568], [360, 640], [385, 734], [412, 800]].filter(([w]) => !option("--width") || w === Number(option("--width")));
-/// The bottom, the tabs and the way into the player and out of it; and what is in the player.
-const PARTS = ["shell", "player"].filter((name) => !option("--part") || name === option("--part"));
+/// The bottom, the tabs and the way into the player and out of it; what is in the player; and the pages themselves.
+const PARTS = ["shell", "player", "pages"].filter((name) => !option("--part") || name === option("--part"));
 const BROWSERS = ["chromium", "firefox"].filter((name) => !option("--browser") || name === option("--browser"));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/// `work`, or an error when it takes longer than `ms`: a browser that has died answers nothing at all.
+const within = (ms, work) => {
+  let timer;
+  const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`no end after ${ms / 1000} s`)), ms)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
 
 /// Runs in the page: what the checks look at.
 const LOOK = `(() => {
@@ -67,7 +73,7 @@ const LOOK = `(() => {
 })()`;
 
 async function run(part, browser, width, height, dir) {
-  const pc = createPc();
+  const pc = createPc({ local: part === "pages" });
   const port = await pc.listen();
   const page = await launch(browser, dir, { width, height });
   const failed = [];
@@ -479,17 +485,235 @@ async function run(part, browser, width, height, dir) {
     await shot("full");
   }
 
+  async function pages() {
+    /// The boxes of all that `selector` finds, and how well they show.
+    const boxes = (selector) =>
+      page.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: innerWidth - r.right, seen: Number(getComputedStyle(el).opacity) }; })`);
+    const one = async (selector) => (await boxes(selector))[0] ?? null;
+    /// Waits until `is` holds of the first one, and returns it either way.
+    const have = async (selector, is = (box) => box !== null, ms = 2500) => {
+      let box = await one(selector);
+      for (const end = Date.now() + ms; !is(box) && Date.now() < end; box = await one(selector)) await sleep(50);
+      return box;
+    };
+    const text = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);
+    const says = async (selector, what, ms = 2500) => {
+      let now = await text(selector);
+      for (const end = Date.now() + ms; now !== what && Date.now() < end; now = await text(selector)) await sleep(50);
+      return now === what;
+    };
+    /// Follows a link to `hash`, and waits for what is there.
+    const go = async (hash) => {
+      await page.eval(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(hash)}; document.body.append(a); a.click(); a.remove(); })()`);
+      for (const end = Date.now() + 3000; Date.now() < end; await sleep(50)) {
+        if (await page.eval(`location.hash === ${JSON.stringify(hash)} && !document.querySelector("main .sheet.top [aria-busy]")`)) break;
+      }
+      await sleep(450);
+    };
+    /// Where `selector` is in every frame of the next `ms`.
+    const follow = (selector, ms) =>
+      page.eval(`(() => { const at = window.__at = []; const end = performance.now() + ${ms}; (function step() { const el = document.querySelector(${JSON.stringify(selector)}); if (el) { const r = el.getBoundingClientRect(); at.push([r.x, r.y, r.width]); } if (performance.now() < end) requestAnimationFrame(step); })(); })()`);
+    const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+    await page.goto(`http://127.0.0.1:${port}/remote`);
+    let now = await until((s) => near(s.glass?.right, 10, 0.2) && s.room > 800, 8000);
+    await sleep(400);
+
+    /* ---- The tapped cover becomes the page's, and goes back (RM2-D9) ---- */
+    const art = "main .sheet.top a[href^='#/album/'] .art";
+    const tile = await one(art);
+    const from = [tile.x, tile.y, tile.w];
+    await follow("main .sheet.over.top [data-cover]", 900);
+    await page.tap(middle(tile));
+    await sleep(1000);
+    let at = await page.eval("window.__at");
+    const cover = await one("main .sheet.top [data-cover]");
+    const place = [cover.x, cover.y, cover.w];
+    check("the album's cover comes from the tapped one", at.length > 3 && apart(at[0], from) < apart(at[0], place), [at[0], from, place]);
+    check("and ends in the middle of the page", near(cover.x, cover.right) && apart(at[at.length - 1], place) < 2, cover);
+    now = await look();
+    check("the page has its name", !!now.page && now.hash.startsWith("#/album/"), now.page);
+    await follow("main > [data-cover]", 700);
+    await page.eval("history.back()");
+    await sleep(900);
+    at = await page.eval("window.__at");
+    // It is taken away as it lands, so the last frame there is may be a little before that.
+    check("on Back it goes to its place again", at.length > 3 && apart(at[at.length - 1], from) < 0.1 * apart(place, from), [at.length, at[at.length - 1], from, place]);
+    check("and nothing is left behind", (await boxes("main > [data-cover]")).length === 0 && (await one(art)).seen === 1);
+
+    /* ---- The page's top (RM2-D8) ---- */
+    await go("#/playlist/made-up-0");
+    const end = "main .sheet.top .bar .end";
+    const name = "main .sheet.top .bar .name";
+    let pieces = [...(await boxes("main .sheet.top .bar .piece"))];
+    check("the page's top is two pieces of 52", pieces.length === 2 && pieces.every((p) => near(p.w, 52) && near(p.h, 52)) && near(pieces[0].x, 10) && near(pieces[1].right, 10), pieces);
+    check("with no title between them while the page's own is there", (await one(name)).seen === 0);
+    await page.eval("window.scrollTo(0, 700)");
+    const wide = await have(end, (box) => near(box?.w, 98));
+    const title = await have(name, (box) => box?.seen === 1);
+    check("scrolled away, the title stands there and the right one is 98 wide", near(wide.w, 98) && title.seen === 1 && title.x + title.w <= wide.x, [title, wide]);
+    check("as far down as before", near(wide.y, 8), wide.y);
+    await shot("page-top");
+    let was = asked("play_page_items");
+    await page.tap(middle(await one("main .sheet.top .bar .play")));
+    check("its key plays the page", await past("play_page_items", was));
+    await page.eval("window.scrollTo(0, 0)");
+    check("and the big one is a Pause now", await says("main .sheet.top .acts .play", "Pause"), await text("main .sheet.top .acts .play"));
+    check("the record is half out of the sleeve", (await boxes("main .sheet.top .jacket.out")).length === 1);
+    await sleep(700);
+    now = await look();
+    check("which stays on the screen", now.wide <= 0, now.wide);
+    await shot("page-playing");
+
+    /* ---- A song under a finger (RM2-D15, D23) ---- */
+    const row = async (i) => {
+      const y = await page.eval(`(() => { const el = document.querySelectorAll("main .sheet.top [data-song]")[${i}]; el.scrollIntoView({ block: "center", behavior: "instant" }); const r = el.getBoundingClientRect(); return r.top + r.height / 2; })()`);
+      await sleep(300);
+      return y;
+    };
+    let y = await row(6);
+    was = asked("queue_play_next");
+    await page.drag([70, y], [70 + 120, y + 3], 220, 60);
+    check("pulled to the right a song plays next", await past("queue_play_next", was));
+    const undo = await have(".toast button");
+    await shot("page-undo");
+    was = asked("queue_remove");
+    await page.tap(middle(undo));
+    check("Undo takes it out again", await past("queue_remove", was));
+    await sleep(700);
+    was = [asked("queue_play_next"), asked("play_page_items")];
+    y = await row(8);
+    await page.drag([70, y], [70 + 55, y + 2], 260, 160);
+    await sleep(500);
+    const song = (await boxes("main .sheet.top [data-song] .in"))[8];
+    check("a short slow pull does nothing, and the song is back", asked("queue_play_next") === was[0] && near(song.x, 0), song.x);
+    await sleep(500);
+    await page.drag([width * 0.7, y], [width * 0.7, y], 700);
+    now = await until((s) => s.sheet !== null);
+    const held8 = await page.eval(`document.querySelectorAll("main .sheet.top [data-song] .title")[8].textContent`);
+    check("a finger that rests on a song opens its menu", now.sheet === held8, [now.sheet, held8]);
+    check("and plays nothing", asked("play_page_items") === was[1]);
+    await page.eval("history.back()");
+    now = await until((s) => s.sheet === null);
+    await sleep(400);
+    const before = (await look()).y;
+    await page.drag([width * 0.5, y], [width * 0.5, y - 180], 240, 40);
+    await sleep(700);
+    now = await look();
+    if (browser !== "firefox") check("up and down on a song scrolls the page", now.y > before + 100, [before, now.y]);
+    check("and is no swipe", asked("queue_play_next") === was[0] && now.sheet === null, now.sheet);
+    await sleep(500);
+
+    /* ---- Explore's search (RM2-D24) ---- */
+    await go("#/explore");
+    const barAt = ".search .bar";
+    let bar = await have(barAt, (box) => box?.seen === 1 && near(box.h, 52));
+    now = await look();
+    check("the search bar is 52 high, 10 over the small player, 10 from the sides", near(bar.h, 52) && near(now.cover.y - bar.y - bar.h, 10) && near(bar.x, 10) && near(bar.right, 10), [bar, now.cover]);
+    const swipe = [[width * 0.75, middle(bar)[1]], [width * 0.75 - 90, middle(bar)[1] + 2]];
+    const chosen = ".search .source [aria-pressed=true]";
+    await page.drag(...swipe, 160);
+    check("a swipe along it goes to the PC's own files", await says(chosen, "Local"), await text(chosen));
+    now = await look();
+    check("and not to another tab", now.hash === "#/explore", now.hash);
+    check("which are there to browse", await says("main .sheet.top div:not([hidden]) > div:not([hidden]) > .section-title", "New in your files", 1500) || (await page.eval(`[...document.querySelectorAll("main .sheet.top .section-title")].some((h) => h.offsetParent && h.textContent.trim() === "New in your files")`)));
+    await shot("explore-local");
+    await sleep(700);
+    await page.drag(...swipe, 160);
+    check("another one comes back to TIDAL", await says(chosen, "TIDAL"), await text(chosen));
+    await sleep(700);
+    await page.tap(middle(await one(".search .field")));
+    bar = await have(barAt, (box) => near(box?.h, 56));
+    await sleep(300);
+    bar = await one(barAt);
+    now = await until((s) => s.pill.seen === 0 && near(s.cover.w, 56));
+    check("typing, it lies beside the cover and the tabs are gone", near(now.glass.x - bar.x - bar.w, 10) && near(bar.h, 56) && now.pill.seen === 0, [bar, now.glass, now.pill.seen]);
+    check("and the box has the finger's focus", await page.eval(`document.activeElement?.matches(".search input") ?? false`));
+    const type = (what) => page.eval(`(() => { const box = document.querySelector(".search input"); box.value = ${JSON.stringify(what)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await type("low orbit");
+    const best = await have("main .sheet.top .best");
+    check("what it finds has the best match on top", best !== null);
+    check("with a key of at least 44", (await one("main .sheet.top .best .key"))?.w >= 44);
+    check("nothing is wider than the screen", (await look()).wide <= 0);
+    await page.eval(`document.querySelector(".search form").requestSubmit()`);
+    bar = await have(barAt, (box) => near(box?.h, 52));
+    check("sent off, the tabs are back under it", near(bar.h, 52) && !(await page.eval(`document.activeElement?.matches("input") ?? false`)), bar);
+    await sleep(500);
+    await shot("explore-found");
+    await page.tap(middle(await one(".search .field")));
+    await have(barAt, (box) => near(box?.h, 56));
+    await type("");
+    const recent = await have(".search .recent");
+    await sleep(350);
+    check("empty, it has the last searches over it, on the screen", recent !== null && (await one(".search .recent")).y >= 0 && near((await one(".search .recent")).w, width - 20), recent);
+    await shot("explore-recent");
+    const keys = await boxes(".search .recent button");
+    check("each at least 44 high", keys.length === 2 && keys.every((key) => key.h >= 44), keys);
+    await page.tap(middle(keys[0]));
+    check("and a tap searches again", (await have("main .sheet.top .best")) !== null && (await page.eval(`document.querySelector(".search input").value`)) === "low orbit");
+    await type("");
+
+    /* ---- The Library keeps what was chosen (RM2-D25) ---- */
+    await sleep(700);
+    await go("#/library");
+    const source = "main .sheet.top .seg [aria-pressed=true]";
+    const pick = async (selector, i) => page.tap(middle((await boxes(selector))[i]));
+    await pick("main .sheet.top .seg button", 1);
+    check("the Library has the files' side", await says(source, "Local"), await text(source));
+    await pick("main .sheet.top .tools .sort", 0);
+    await until((s) => s.sheet === "Sort by");
+    await sleep(300);
+    await pick("[role=dialog] li button", 1);
+    await until((s) => s.sheet === null);
+    await sleep(400);
+    const first = await text("main .sheet.top .shelf a .title, main .sheet.top .grid a .title");
+    await page.goto(`http://127.0.0.1:${port}/remote?again#/library`);
+    check("a reload finds it as it was", (await says(source, "Local", 6000)) && (await says("main .sheet.top .shelf a .title, main .sheet.top .grid a .title", first)), [await text(source), first]);
+
+    /* ---- Every page fits ---- */
+    await sleep(500);
+    for (const hash of [
+      "#/home", "#/foryou", "#/mixes", "#/library", "#/favorites/tracks", "#/favorites/mixes", "#/history", "#/local/tracks", "#/local/mixes",
+      "#/album/104", "#/artist/4", "#/playlist/made-up-0", "#/local/album/rec3", "#/local/artist/band2", "#/local/mix/recent", "#/page/genre_pop/Pop",
+    ]) {
+      await go(hash);
+      now = await look();
+      check(`nothing is wider than the screen on ${hash}`, now.wide <= 0, now.wide);
+      const fails = await text("main .sheet.top .state");
+      check(`and ${hash} has something to show`, fails === null && (await page.eval(`document.querySelectorAll("main .sheet.top a, main .sheet.top [data-song]").length`)) > 0, fails);
+      // Some take a finger a little beyond their edge, with a box of their own (`::after`).
+      const little = await page.eval(`[...document.querySelectorAll("main .sheet.top :is(.key, .icon-btn, .main):not([inert])")].map((b) => { const r = b.getBoundingClientRect(); const more = getComputedStyle(b, "::after"); const by = (side) => more.position === "absolute" && more.content !== "none" ? Math.max(0, -parseFloat(more[side]) || 0) : 0; return [b.getAttribute("aria-label") ?? b.textContent.trim(), Math.round(r.width + by("left") + by("right")), Math.round(r.height + by("top") + by("bottom"))]; }).filter(([, w, h]) => w > 0 && (w < 44 || h < 44)).slice(0, 3)`);
+      check(`with no key too small for a finger on ${hash}`, little.length === 0, little);
+    }
+
+    /* ---- A PC without TIDAL (RM2-D23) ---- */
+    const other = createPc({ tidal: false, local: true });
+    try {
+      const at = await other.listen();
+      await page.goto(`http://127.0.0.1:${at}/remote`);
+      now = await until((s) => s.hash === "#/library" && s.page === "Library", 8000);
+      check("without TIDAL a bare address opens the Library", now.hash === "#/library" && now.page === "Library", [now.hash, now.page]);
+      check("which has no sources to choose from", (await boxes("main .sheet.top .seg")).length === 0);
+      await go("#/home");
+      check("and Home has the mixes of the PC's own files", await says("main .sheet.top .section-title", "Mixes from your files"), await text("main .sheet.top .section-title"));
+    } finally {
+      await page.goto("about:blank");
+      other.close();
+    }
+  }
+
   try {
-    await (part === "shell" ? shell() : player());
+    await within(150_000, { shell, player, pages }[part]());
     check("the page asked nothing the PC does not know, and nothing went wrong", page.log.length === 0, page.log.slice(0, 4));
   } catch (e) {
     failed.push(`${name}: stopped: ${e.stack ?? e}`);
-    await shot("stopped").catch(() => {});
+    await within(5000, shot("stopped")).catch(() => {});
   } finally {
-    await page.close();
+    await within(10_000, page.close()).catch(() => {});
     pc.close();
   }
-  return { name, held, failed };
+  console.log(`${name}: ${held} hold, ${failed.length} do not`);
+  return failed;
 }
 
 if (!existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "../../../ui/dist/remote.html"))) {
@@ -502,16 +726,12 @@ if (missing.length === BROWSERS.length) process.exit(1);
 if (shots) await mkdir(shots, { recursive: true });
 const dir = await mkdtemp(path.join(os.tmpdir(), "oxitide-phone-"));
 const jobs = PARTS.flatMap((part) => BROWSERS.filter((name) => find(name)).flatMap((name) => SCREENS.map(([w, h]) => [part, name, w, h])));
-const results = [];
+const wrong = [];
 // Three at a time: more would make each other's fingers late.
 const next = async () => {
-  for (let job = jobs.shift(); job; job = jobs.shift()) results.push(await run(...job, dir));
+  for (let job = jobs.shift(); job; job = jobs.shift()) wrong.push(...(await run(...job, dir)));
 };
 await Promise.all([next(), next(), next()]);
 await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {});
-for (const { name, held, failed } of results.sort((a, b) => a.name.localeCompare(b.name))) {
-  console.log(`${name}: ${held} hold, ${failed.length} do not`);
-}
-const wrong = results.flatMap((result) => result.failed);
-for (const line of wrong) console.log(`  ${line}`);
+for (const line of wrong.sort()) console.log(`  ${line}`);
 process.exit(wrong.length ? 1 : 0);

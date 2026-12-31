@@ -3,6 +3,7 @@ import type {
   AlbumSummary,
   Artist,
   ArtistSummary,
+  CollectionEntry,
   HistoryEntry,
   LocalMixShelf,
   Mix,
@@ -193,6 +194,8 @@ export interface Tile {
   url?: string | null;
   /// A playable feed track (no route): tapping plays it.
   track: RowTrack | null;
+  /// A folder of playlists: it has no picture.
+  folder?: boolean;
 }
 
 export function tileForItem(item: PageItem, index: number): Tile {
@@ -244,6 +247,21 @@ export function playlistTile(playlist: Playlist): Tile {
     round: false,
     route: { name: "playlist", id: playlist.uuid },
     track: null,
+  };
+}
+
+/// A playlist or a folder of the TIDAL collection.
+export function collectionTile(entry: CollectionEntry): Tile {
+  if (entry.kind === "playlist") return playlistTile(entry);
+  return {
+    key: `folder-${entry.id}`,
+    title: entry.name,
+    subtitle: t("common.itemCount", { count: entry.totalNumberOfItems }),
+    image: "",
+    round: false,
+    route: { name: "playlists", folder: entry.id },
+    track: null,
+    folder: true,
   };
 }
 

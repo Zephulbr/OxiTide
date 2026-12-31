@@ -49,6 +49,11 @@
     "source": "64010fec",
     "draft": "084fffe3"
   },
+  "common.undo": {
+    "status": "machine",
+    "source": "a8283ade",
+    "draft": "dc65bd36"
+  },
   "tab.home": {
     "status": "machine",
     "source": "3a786953",
@@ -228,6 +233,16 @@
     "status": "machine",
     "source": "05494ec2",
     "draft": "054213b4"
+  },
+  "toast.notNext": {
+    "status": "machine",
+    "source": "75fb6c98",
+    "draft": "a26de57c"
+  },
+  "toast.takenBack": {
+    "status": "machine",
+    "source": "a42ae6c4",
+    "draft": "2f1bd754"
   },
   "menu.playNext": {
     "status": "machine",
@@ -544,11 +559,6 @@
     "source": "c8677fd2",
     "draft": "bd462ca4"
   },
-  "search.placeholder": {
-    "status": "machine",
-    "source": "8e0b723c",
-    "draft": "bdffddcb"
-  },
   "search.label": {
     "status": "machine",
     "source": "64cf3603",
@@ -568,6 +578,46 @@
     "status": "machine",
     "source": "459b1180",
     "draft": "d7bbd506"
+  },
+  "search.recent": {
+    "status": "machine",
+    "source": "228c84b5",
+    "draft": "3cc1515f"
+  },
+  "search.best": {
+    "status": "machine",
+    "source": "25d44829",
+    "draft": "93e591e2"
+  },
+  "search.all": {
+    "status": "machine",
+    "source": "a52ace42",
+    "draft": "b55eb06d"
+  },
+  "search.moreTracks": {
+    "status": "machine",
+    "source": "eb4821e9",
+    "draft": "cda4e47e"
+  },
+  "search.labelLocal": {
+    "status": "machine",
+    "source": "4223247d",
+    "draft": "d4460bc4"
+  },
+  "search.forget": {
+    "status": "machine",
+    "source": "7e7f6bef",
+    "draft": "70ddbf18"
+  },
+  "search.tryLocal": {
+    "status": "machine",
+    "source": "048b8b69",
+    "draft": "5ce3a50e"
+  },
+  "search.tryTidal": {
+    "status": "machine",
+    "source": "94644a7f",
+    "draft": "a22cfd80"
   },
   "library.tracks": {
     "status": "machine",
@@ -599,20 +649,55 @@
     "source": "452ec9f5",
     "draft": "b7457278"
   },
-  "library.localAlbums": {
-    "status": "machine",
-    "source": "5073ea63",
-    "draft": "6229e998"
-  },
-  "library.localArtists": {
-    "status": "machine",
-    "source": "ebc4a1d2",
-    "draft": "b1a60a6f"
-  },
   "library.localMixes": {
     "status": "machine",
     "source": "4a1ca987",
     "draft": "817b6e5b"
+  },
+  "library.mixesKey": {
+    "status": "machine",
+    "source": "0af39985",
+    "draft": "3e5fea13"
+  },
+  "library.fromTidal": {
+    "status": "machine",
+    "source": "11ce4a41",
+    "draft": "ca3ad4fe"
+  },
+  "library.sort": {
+    "status": "machine",
+    "source": "c9129025",
+    "draft": "f75f3214"
+  },
+  "library.sortRecent": {
+    "status": "machine",
+    "source": "96ec5d33",
+    "draft": "836887a4"
+  },
+  "library.sortName": {
+    "status": "machine",
+    "source": "7ed96629",
+    "draft": "dcf65e64"
+  },
+  "library.sortArtist": {
+    "status": "machine",
+    "source": "e24dae80",
+    "draft": "05c1d4bf"
+  },
+  "library.localTracks": {
+    "status": "machine",
+    "source": "2cef580a",
+    "draft": "46666c39"
+  },
+  "library.recentKey": {
+    "status": "machine",
+    "source": "690dbe9d",
+    "draft": "997a5e6e"
+  },
+  "library.fromFiles": {
+    "status": "machine",
+    "source": "733764dc",
+    "draft": "e77eec55"
   },
   "mix.title.recent": {
     "status": "machine",
@@ -809,6 +894,11 @@
     "source": "7af36c50",
     "draft": "cb0602a6"
   },
+  "kind.track": {
+    "status": "machine",
+    "source": "051f01f0",
+    "draft": "ea91843a"
+  },
   "feed.forYou": {
     "status": "machine",
     "source": "565d8d73",
@@ -1003,5 +1093,30 @@
     "status": "machine",
     "source": "d605ad1a",
     "draft": "20132aeb"
+  },
+  "source.local": {
+    "status": "machine",
+    "source": "8c31e6e7",
+    "draft": "785ff400"
+  },
+  "source.label": {
+    "status": "machine",
+    "source": "0e570ca6",
+    "draft": "00374105"
+  },
+  "home.connected": {
+    "status": "machine",
+    "source": "40cd5096",
+    "draft": "34f662bf"
+  },
+  "explore.newLocal": {
+    "status": "machine",
+    "source": "64e6a74b",
+    "draft": "8f844c91"
+  },
+  "explore.localMixes": {
+    "status": "machine",
+    "source": "287f3dcb",
+    "draft": "cd0eb40b"
   }
 }

@@ -1,8 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { bottom, coverAt, edgePath, EDGE, glowFor, LONE, playerFrame, RIM, ringPath, tug, type CoverMoves } from "./dock";
+import {
+  bottom,
+  coverAt,
+  edgePath,
+  EDGE,
+  glowFor,
+  LONE,
+  playerFrame,
+  RIM,
+  ringPath,
+  searchAt,
+  tug,
+  type CoverMoves,
+} from "./dock";
 
 /// The measures of the spec's §5, at the widths the page is checked at.
 const WIDTHS = [320, 360, 385, 412];
+
+describe("Explore's search bar", () => {
+  it.each(WIDTHS)("is 52 high, 10 over the small player and as wide as it, at %i px", (width) => {
+    const bar = searchAt(width, 0, false);
+    const player = bottom(width, { away: 0 });
+    expect([bar.x, bar.width, bar.height, bar.tight]).toEqual([10, width - 20, 52, 0]);
+    expect(player.cover.y - (bar.y + bar.height)).toBe(10);
+  });
+
+  it.each(WIDTHS)("lies beside the cover that stays, as high as it, at %i px", (width) => {
+    const bar = searchAt(width, 1, false);
+    const lone = bottom(width, { away: 1 });
+    expect([bar.y, bar.height, bar.tight]).toEqual([lone.cover.y, lone.cover.size, 1]);
+    expect(lone.glass.x - (bar.x + bar.width)).toBeCloseTo(10, 6);
+    expect(bar.full).toBe(width - 20);
+  });
+
+  it("has the whole width, right over the tabs, when nothing plays", () => {
+    const over = searchAt(384, 0, true);
+    expect([over.width, over.y + over.height]).toEqual([364, -80]);
+    const typing = searchAt(384, 1, true);
+    expect([typing.width, typing.y + typing.height]).toEqual([364, -10]);
+  });
+});
 
 describe("the bottom", () => {
   it.each(WIDTHS)("is a cover of 76 with glass of its height, 10 from the sides, at %i px", (width) => {

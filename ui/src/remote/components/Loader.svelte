@@ -4,14 +4,15 @@
   import { t } from "../i18n.svelte";
 
   /// Runs `load` (again whenever `key` changes) and renders loading, error
-  /// with Retry, or the result.
+  /// with Retry, or the result. `value` is the result for the rest of the page.
   let {
     load,
     key = "",
+    value = $bindable(null),
     children,
-  }: { load: () => Promise<T>; key?: unknown; children: Snippet<[T, () => void]> } = $props();
+  }: { load: () => Promise<T>; key?: unknown; value?: T | null; children: Snippet<[T, () => void]> } = $props();
 
-  let result = $state<{ value: T } | null>(null);
+  let result = $state.raw<{ value: T } | null>(null);
   let error = $state("");
   let token = 0;
 
@@ -19,8 +20,10 @@
     const mine = ++token;
     error = "";
     try {
-      const value = await load();
-      if (mine === token) result = { value };
+      const found = await load();
+      if (mine !== token) return;
+      result = { value: found };
+      value = found;
     } catch (e) {
       if (mine === token) error = e instanceof Error ? e.message : String(e);
     }
@@ -29,6 +32,7 @@
   $effect(() => {
     void key;
     result = null;
+    value = null;
     void run();
   });
 </script>

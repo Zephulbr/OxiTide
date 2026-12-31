@@ -26,10 +26,10 @@ function summary(id: string, patch: Partial<TrackSummary> = {}): TrackSummary {
 }
 
 describe("the phone's Local routes", () => {
-  it("round-trips the four routes through the hash", () => {
+  it("round-trips its routes through the hash", () => {
     const routes: RemoteRoute[] = [
-      { name: "local-albums" },
-      { name: "local-artists" },
+      { name: "local-tracks" },
+      { name: "local-mixes" },
       { name: "local-album", id: "rec1" },
       { name: "local-artist", id: "band_2-x" },
     ];
@@ -46,7 +46,7 @@ describe("the phone's Local routes", () => {
       `#/local/album/${"x".repeat(81)}`,
       "#/local/album/a/b",
       "#/local/albums/extra",
-      "#/local/tracks",
+      "#/local/tracks/extra",
       "#/local",
     ]) {
       expect(parseHash(hash), hash).toEqual({ name: "home" });
@@ -61,7 +61,7 @@ describe("the phone's Local routes", () => {
     expect(localRoute("album", "local:a/b")).toBeNull();
     expect(localRoute("album", "nocolon")).toBeNull();
     for (const route of [
-      { name: "local-albums" },
+      { name: "local-tracks" },
       { name: "local-artist", id: "x" },
     ] as RemoteRoute[]) {
       expect(tabFor(route)).toBe("#/library");

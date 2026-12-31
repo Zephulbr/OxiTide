@@ -28,10 +28,13 @@ import type {
   RemoteQueuePage,
   RemoteState,
   RepeatMode,
+  SearchHits,
   SearchResults,
   SourceInfo,
   Track,
   TrackPage,
+  TrackQuery,
+  TrackSummary,
 } from "../lib/api";
 import type { AlbumRef, ArtRef, ArtistRef, TrackRef } from "../lib/refs";
 import type { Call } from "./rpc";
@@ -71,6 +74,8 @@ export function remoteApi(call: Call) {
       call<Paged<AlbumSummary>>("library_albums", { source: "local", query }),
     libraryArtists: (query: ArtistQuery) =>
       call<Paged<ArtistSummary>>("library_artists", { source: "local", query }),
+    libraryTracks: (query: TrackQuery) =>
+      call<Paged<TrackSummary>>("library_tracks", { source: "local", query }),
     libraryAlbum: (album: AlbumRef) => call<AlbumDetail>("library_album", { album }),
     libraryArtist: (artist: ArtistRef) => call<ArtistDetail>("library_artist", { artist }),
     /// Local's mixes (V2-D15): the shelves, and one mix's rows (the PC clamps a page to 200).
@@ -87,6 +92,9 @@ export function remoteApi(call: Call) {
     getQueuePage: (offset: number, limit: number) =>
       call<RemoteQueuePage>("get_queue_page", { offset, limit }),
     search: (query: string) => call<SearchResults>("search", { query }),
+    /// The same in the PC's own files.
+    searchLocal: (query: string, limit: number) =>
+      call<SearchHits>("search_source", { source: "local", query, limit }),
     getHome: () => call<PageSection[]>("get_home"),
     getExplore: () => call<PageSection[]>("get_explore"),
     getPage: (path: string) => call<PageSection[]>("get_page", { path }),

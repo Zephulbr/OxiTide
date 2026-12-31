@@ -19,13 +19,13 @@
 </script>
 
 {#if title}<h2 class="section-title">{title}</h2>{/if}
-<ul class:grid class:scroller={!grid}>
+<ul class:grid class:scroller={!grid} class:people={tiles.length > 0 && tiles.every((tile) => tile.round)}>
   {#each tiles as tile, i (tile.key)}
     {@const href = tile.route ? hrefFor(tile.route) : tile.url}
     <li style:--delay={`${i < 10 ? i * 40 : 0}ms`}>
       {#if href}
         <a {href} class="tile" target={tile.route ? undefined : "_blank"} rel={tile.route ? undefined : "noreferrer"}>
-          <Art src={tile.image} size="100%" round={tile.round} />
+          <Art src={tile.image} size="100%" round={tile.round} icon={tile.folder ? "folder" : "music"} />
           <span class="title ellipsis" class:center={tile.round}>{tile.title}</span>
           {#if tile.subtitle}<span class="sub muted ellipsis" class:center={tile.round}>{tile.subtitle}</span>{/if}
         </a>
@@ -49,13 +49,14 @@
   .scroller {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: 42%;
+    grid-auto-columns: 41%;
     gap: 12px;
     overflow-x: auto;
     scroll-snap-type: x proximity;
     scroll-padding-inline: var(--remote-gutter);
-    margin: 0 calc(-1 * var(--remote-gutter));
-    padding: 0 var(--remote-gutter) 4px;
+    /* Room for the shadows. */
+    margin: 0 calc(-1 * var(--remote-gutter)) -14px;
+    padding: 0 var(--remote-gutter) 18px;
     scrollbar-width: none;
     /* It scrolls by itself; a swipe between the tabs starts beside it. */
     touch-action: pan-x pan-y;
@@ -83,10 +84,17 @@
   .scroller li {
     scroll-snap-align: start;
   }
+  .people.scroller {
+    grid-auto-columns: 29%;
+  }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 16px 12px;
+    /* Two beside each other, however narrow the phone. */
+    grid-template-columns: repeat(auto-fill, minmax(min(140px, 50% - 6px), 1fr));
+    gap: 18px 12px;
+  }
+  .people.grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(96px, 33.3% - 8px), 1fr));
   }
   .tile {
     display: flex;
@@ -99,7 +107,10 @@
     aspect-ratio: 1;
     height: auto !important;
     margin-bottom: 6px;
-    border-radius: var(--radius-card);
+    border-radius: 12px;
+    box-shadow:
+      0 1px 3px rgb(var(--drop-ink) / 0.35),
+      0 8px 18px rgb(var(--drop-ink) / 0.3);
   }
   .tile :global(.art.round) {
     border-radius: 50%;

@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem, RemoteState, SourceInfo } from "../lib/api";
 import App from "./App.svelte";
+import { source } from "./pageFixture";
+import { stroke } from "./playerFixture";
 
 /// The whole phone page against a stand-in for the PC: what opens what, and where Back leads.
 
@@ -57,8 +59,15 @@ const answers: Record<string, () => unknown> = {
   get_queue_page: () => ({ items: [1, 2, 3].map(row), total: 3, offset: 0, limit: 100, currentIndex: 1, queueRev: 1 }),
   get_track: () => ({ id: 2, title: "Song 2", artists: [], album: null, duration: 200 }),
   get_album: () => album,
-  get_album_tracks: () => [],
+  get_album_tracks: () => [
+    { id: 11, title: "First", duration: 200, explicit: false, artists: [{ id: 9, name: "Band" }], album: { id: 5, title: "Loud", cover: null } },
+  ],
+  local_mixes: () => [{ id: "recent", kind: "recent", parts: {}, track_count: 12, covers: [], artists: [] }],
+  local_sound_mixes: () => ({ shelves: [], analysed: 0, needed: 0 }),
+  library_albums: () => ({ items: [], total: 0 }),
 };
+/// The PC takes its time for these.
+let slow: Set<string>;
 
 const count = (method: string) => calls.filter((call) => call.method === method).length;
 const tell = (name: string, data: unknown) => events.get(name)?.({ data: JSON.stringify(data) });
@@ -66,7 +75,8 @@ const settled = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeEach(() => {
   state = pcState();
-  sources = [{ key: "tidal", state: "ready" } as SourceInfo];
+  sources = [source("tidal")];
+  slow = new Set();
   calls = [];
   events = new Map();
   sessionStorage.clear();
@@ -81,6 +91,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const { method, params } = JSON.parse(String(init.body)) as (typeof calls)[number];
     calls.push({ method, params });
+    if (slow.has(method)) await new Promise(() => {});
     const answer = answers[method];
     const result = path === "/api/rpc" && answer ? answer() : null;
     return { status: 200, json: async () => ({ ok: true, result }) };
@@ -126,6 +137,13 @@ async function open(hash = "#/home") {
 
 const tab = (name: string) => within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link", { name });
 const player = () => document.querySelector<HTMLElement>("section.player")!;
+
+/// A tap by a finger. After a drag a click alone would be the drag's own.
+const tap = async (node: Element) => {
+  await fireEvent.pointerDown(node, { pointerId: 1, isPrimary: true });
+  await fireEvent.pointerUp(node, { pointerId: 1, isPrimary: true });
+  await fireEvent.click(node);
+};
 
 /// A finger that goes down `dy` from the middle of what `selector` finds.
 async function pull(selector: string, dy: number) {
@@ -197,7 +215,7 @@ describe("the phone's shell", () => {
       ".player .seek",
       ".player .next",
     ]) {
-      await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
+      await tap(screen.getByRole("button", { name: "Open Now Playing" }));
       await waitFor(() => expect(player().inert).toBe(false));
       await pull(selector, 500);
       expect([selector, player().inert]).toEqual([selector, true]);
@@ -219,14 +237,76 @@ describe("the phone's shell", () => {
 
   it("opens an album over the tab, keeps the tab as it was, and closes with Escape", async () => {
     await open();
-    await fireEvent.click(await screen.findByRole("link", { name: "Loud" }));
+    const link = await screen.findByRole("link", { name: "Loud" });
+    await fireEvent.click(link);
     await waitFor(() => expect(location.hash).toBe("#/album/5"));
     await screen.findByRole("heading", { level: 1, name: "Loud" });
     expect(tab("Home").getAttribute("aria-current")).toBe("page");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back" }));
     await fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(location.hash).toBe("#/home"));
     expect(screen.queryByRole("heading", { level: 1, name: "Loud" })).toBeNull();
+    expect(document.activeElement).toBe(link);
     expect(count("get_home")).toBe(1);
+  });
+
+  it("has the tapped title on the page before the PC has answered", async () => {
+    slow.add("get_album");
+    await open();
+    await fireEvent.click(await screen.findByRole("link", { name: "Loud" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Loud" })).toBeTruthy();
+  });
+
+  it("puts a song next when a finger pulls it to the right, and takes it back", async () => {
+    await open("#/album/5");
+    await screen.findByText("First");
+    stroke("[data-song] .main", [[60, 300], [90, 300], [150, 300], [200, 300]]);
+    expect(await screen.findByText("1 track plays next")).toBeTruthy();
+    expect(calls.find((call) => call.method === "queue_play_next")?.params).toMatchObject({ items: [{ track_id: "tidal:11" }] });
+    // The tap at the end of the pull plays nothing.
+    expect(count("play_page_items")).toBe(0);
+    await tap(screen.getByRole("button", { name: "Undo" }));
+    // Another track is after this one by now, so none is taken out.
+    expect(await screen.findByText("That track is no longer next")).toBeTruthy();
+    expect(count("queue_remove")).toBe(0);
+  });
+
+  it("leaves a song where it is for a short pull, and for one to the left", async () => {
+    await open("#/album/5");
+    await screen.findByText("First");
+    stroke("[data-song] .main", [[60, 300], [90, 300], [100, 300], [100, 300], [100, 300], [100, 300]]);
+    stroke("[data-song] .main", [[260, 300], [200, 300], [100, 300]]);
+    await settled();
+    expect(count("queue_play_next")).toBe(0);
+  });
+
+  it("opens a song's menu for a finger that rests on it", async () => {
+    await open("#/album/5");
+    await screen.findByText("First");
+    const finger = stroke("[data-song] .main", [[60, 300]], { lift: false });
+    const menu = await screen.findByRole("dialog", { name: "First" }, { timeout: 1500 });
+    finger.lift();
+    expect(within(menu).getByRole("button", { name: "Play next" })).toBeTruthy();
+    expect(count("play_page_items")).toBe(0);
+  });
+
+  it("opens the Library from a bare address when the PC has no TIDAL", async () => {
+    sources = [source("tidal", "signed_out"), source("local")];
+    await open("/");
+    await waitFor(() => expect(location.hash).toBe("#/library"));
+    expect(tab("Library").getAttribute("aria-current")).toBe("page");
+    // Home is still there to go to.
+    await fireEvent.click(tab("Home"));
+    expect(await screen.findByText("Mixes from your files")).toBeTruthy();
+  });
+
+  it("opens Home from a bare address otherwise, and always from its own", async () => {
+    await open("/");
+    expect(location.hash).toBe("#/home");
+    cleanup();
+    sources = [source("local")];
+    await open("#/home");
+    expect(location.hash).toBe("#/home");
   });
 
   it("brings the player along with the old address of the queue", async () => {
@@ -270,7 +350,7 @@ describe("the phone's shell", () => {
     await open();
     await screen.findByText("For the evening");
     expect(count("get_home")).toBe(1);
-    sources = [{ key: "tidal", state: "ready" } as SourceInfo, { key: "local", state: "ready" } as SourceInfo];
+    sources = [source("tidal"), source("local")];
     document.dispatchEvent(new Event("visibilitychange"));
     await waitFor(() => expect(count("get_home")).toBe(2));
     document.dispatchEvent(new Event("visibilitychange"));

@@ -2,16 +2,17 @@
   import { useFrame, useRemote } from "../context";
   import { smooth } from "../dock";
   import type { Tab } from "../routes";
+  import SearchBar from "./SearchBar.svelte";
   import SmallPlayer from "./SmallPlayer.svelte";
   import TabPill from "./TabPill.svelte";
 
-  /// What floats at the bottom of every page (RM2-D10, D11): the tabs, and over them the small player when
-  /// something plays. It measures the screen for everything that lies over the page.
+  /// What floats at the bottom of every page (RM2-D10, D11, D24): the tabs, over them the small player when
+  /// something plays, and on Explore the search bar. It measures the screen for everything that lies over the page.
   let {
     onagain,
     onnear,
     onsettle,
-  }: { onagain: (tab: Tab) => void; onnear: () => void; onsettle: (open: boolean, quick: boolean) => void } = $props();
+  }: { /** Back to the top of its page; true when it was there already. */ onagain: (tab: Tab) => boolean; onnear: () => void; onsettle: (open: boolean, quick: boolean) => void } = $props();
 
   const { store } = useRemote();
   const { nav, shell } = useFrame();
@@ -53,18 +54,43 @@
     if (track === null) shell.hide(0);
   });
 
-  /// A key that takes the focus has to be seen.
+  /// A key that takes the focus has to be seen. (The search box makes its own room.)
   function focused(event: FocusEvent) {
-    if (event.target instanceof Element && event.target.matches(":focus-visible")) shell.hide(0);
+    const { target } = event;
+    if (target instanceof Element && !(target instanceof HTMLInputElement) && target.matches(":focus-visible")) shell.hide(0);
   }
+
+  let bar = $state<SearchBar | null>(null);
+  function again(tab: Tab) {
+    // At the top already, Explore's key goes on to its search box.
+    if (onagain(tab) && tab === "explore") bar?.focus();
+  }
+
+  // Safari lays the keyboard over the page (the others make the page shorter): what is typed in stays above it.
+  $effect(() => {
+    const seen = window.visualViewport;
+    if (!seen || !root) return;
+    const line = root;
+    const lift = () => {
+      const covered = shell.typing && seen.scale === 1 ? window.innerHeight - seen.height - seen.offsetTop : 0;
+      line.style.translate = covered > 1 ? `0 ${-covered.toFixed(0)}px` : "";
+    };
+    seen.addEventListener("resize", lift);
+    seen.addEventListener("scroll", lift);
+    return () => {
+      seen.removeEventListener("resize", lift);
+      seen.removeEventListener("scroll", lift);
+    };
+  });
 </script>
 
 <i class="ruler" bind:this={ruler} aria-hidden="true"></i>
 <div class="dock" bind:this={root} inert={nav.open.length > 0} onfocusin={focused}>
   <div class="shade" bind:this={shade}></div>
   <div class="dim" bind:this={dim}></div>
-  <TabPill {onagain} />
+  <TabPill onagain={again} />
   {#if track}<SmallPlayer {track} {onnear} {onsettle} />{/if}
+  <SearchBar bind:this={bar} />
 </div>
 
 <style>

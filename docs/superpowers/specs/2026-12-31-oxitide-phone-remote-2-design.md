@@ -146,7 +146,7 @@ gesture code.
 | Tab pill | 274 × 60, 10 from the bottom |
 | Small player | cover 76 × 76, bar 76 high, corners 14, 10 from the sides |
 | Cover that stays | 56, in a 5 rim (66 in all), the rim 10 from the bottom, the cover 26 from the right (tried on the phone, §10) |
-| Search bar | 52 high, 10 over the player; at the bottom 86 are free at its right |
+| Search bar | 52 high, 10 over the player; at the bottom 56 high, and 97 are free at its right for the cover that stays |
 | Top bar pieces | 52; the right one 98 with Play |
 | Side margin of a page | 16 |
 
@@ -215,6 +215,10 @@ browser.
 | Library's local Tracks are the hearted ones | All of them, with a *Hearted* chip | Local music is mostly not hearted |
 | ⏮ and ⏭ show the skip and end at the queue's end | They ask the PC, which knows better there | RM2-D14, Autoplay |
 | The queue starts at the next song | It keeps its played rows, faded | As today; a swipe back shows where it goes |
+| Home says the PC's name | It says *OxiTide* and whether it is connected | The page is not told the name |
+| Every song shows its length | Only an album's numbered rows do | Room for the title; the queue and the player show it too |
+| Play on *Tracks* and *Recent* turns into Pause | It always plays the list | They hold most of what plays from elsewhere, so it would say Pause nearly always |
+| TIDAL and Local each have their last searches | One list for both | What one lacks is looked for in the other |
 | Dark | Dark and light | F9 |
 | English, written in it | `t()`, in every language | |
 
@@ -223,7 +227,7 @@ browser.
 - **PC:** without a phone nothing runs, as before. With one, a state costs one more read of the config and the timer.
   Changing tabs asks the PC for less than today, since the pages stay loaded.
 - **Phone:** while a finger moves, only `transform`, `opacity` and `clip-path` change, except that the small player's
-  glass also changes its size while the bottom makes room. At most two blurred surfaces lie over a scrolling page. The page under the open player is not drawn, and shelves off the screen are skipped
+  glass also changes its size while the bottom makes room. At most two large blurred surfaces lie over a scrolling page (the tabs or the search bar, and the small player), and the two small pieces at the top of a page that is not a tab. The page under the open player is not drawn, and shelves off the screen are skipped
   (`content-visibility`). The record stops when paused, hidden or covered.
 - The room behind the pages is blurred once per cover, on a small canvas, not in every frame, and stops drifting while
   something scrolls. `pc.mjs --measure` counts a phone's frames, with one part of the page off at a time.

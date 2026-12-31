@@ -333,17 +333,10 @@ h3 {
   padding: calc(12px + env(safe-area-inset-top)) var(--remote-gutter) var(--remote-page-end);
 }
 
-.page-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 4px 0 16px;
-}
-
-.page-head h1 {
+/* A tab's own title. The other pages have `PageHead`. */
+.tab-title {
+  margin: 4px 0 12px;
   font-size: 26px;
-  flex: 1;
-  min-width: 0;
 }
 
 .section-title {

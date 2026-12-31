@@ -133,6 +133,8 @@ export class Shell {
   readonly away = new Glide(0, this.repaint);
   /// Where between the tabs the page is: 0 Home, 1 Explore, 2 Library.
   readonly tab = new Glide(0, this.repaint);
+  /// How much of Explore's search bar is there.
+  readonly search = new Glide(0, this.repaint);
   /// The cover is a record (0) or a sleeve (1).
   readonly square = new Glide(0, this.repaint);
   /// How far (px) the player's cover is off its place, sideways.
@@ -215,7 +217,8 @@ export class Shell {
   hide(to: number) {
     if (this.resting) clearTimeout(this.resting);
     this.resting = null;
-    const goal = this.empty ? 0 : to;
+    // Without a cover to stay the tabs do, unless the keyboard needs their place.
+    const goal = this.empty && !this.typing ? 0 : to;
     this.pushed = goal;
     this.away.chase(motion(1) === 0 ? Math.round(goal) : goal);
   }

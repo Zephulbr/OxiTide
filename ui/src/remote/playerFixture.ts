@@ -5,6 +5,7 @@ import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
 import Player from "./components/Player.svelte";
 import { FRAME_KEY, REMOTE_KEY, type Frame } from "./context";
+import { keepsThings } from "./pageFixture";
 import { Nav } from "./nav.svelte";
 import { Shell } from "./shell";
 import { RemoteStore } from "./store.svelte";
@@ -76,11 +77,7 @@ export function standInForLayout() {
   vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
     return this.classList.contains("seek") ? 300 : 0;
   });
-  const kept = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => kept.get(key) ?? null,
-    setItem: (key: string, value: string) => void kept.set(key, value),
-  });
+  keepsThings();
   // The first time it opens it shows where the volume is; that is not what is tested.
   localStorage.setItem("oxi.volumeTurn", "1");
 }

@@ -15,15 +15,15 @@ export type RemoteRoute =
   | { name: "page"; path: PagePath; title: string }
   | { name: "library" }
   | { name: "history" }
-  | { name: "favorites"; kind: "tracks" | "albums" | "artists" }
+  /// The long lists of the TIDAL collection. Its other shelves are the Library itself.
+  | { name: "favorites"; kind: "tracks" | "mixes" }
   | { name: "playlists"; folder: string }
   | { name: "album"; id: number }
   | { name: "artist"; id: number }
   | { name: "playlist"; id: string }
   | { name: "mix"; id: string }
   // The Local source's library (V2-D13). `id` is the part of the ref after `local:`.
-  | { name: "local-albums" }
-  | { name: "local-artists" }
+  | { name: "local-tracks" }
   | { name: "local-album"; id: string }
   | { name: "local-artist"; id: string }
   // Local's mixes (V2-D15). A mix's id is the PC's own text (`recent`, `genre:drum and bass`),
@@ -57,8 +57,9 @@ export function parseHash(hash: string): RemoteRoute {
   }
   switch (head) {
     case "local":
-      if (parts.length === 2 && arg === "albums") return { name: "local-albums" };
-      if (parts.length === 2 && arg === "artists") return { name: "local-artists" };
+      if (parts.length === 2 && arg === "tracks") return { name: "local-tracks" };
+      // The pages these were are the Library's own shelves now.
+      if (parts.length === 2 && (arg === "albums" || arg === "artists")) return { name: "library" };
       if (parts.length === 2 && arg === "mixes") return { name: "local-mixes" };
       if (parts.length === 3 && arg === "mix" && parts[2].length <= MAX_MIX_ID) {
         return { name: "local-mix", id: parts[2] };
@@ -68,10 +69,11 @@ export function parseHash(hash: string): RemoteRoute {
       }
       break;
     case "favorites":
-      if (arg === "tracks" || arg === "albums" || arg === "artists") return { name: "favorites", kind: arg };
+      if (arg === "tracks" || arg === "mixes") return { name: "favorites", kind: arg };
+      if (arg === "albums" || arg === "artists") return { name: "library" };
       break;
     case "playlists":
-      return { name: "playlists", folder: arg && TOKEN.test(arg) ? arg : "root" };
+      return arg && TOKEN.test(arg) && arg !== "root" ? { name: "playlists", folder: arg } : { name: "library" };
     case "album":
     case "artist":
       if (arg && NUMERIC.test(arg)) return { name: head, id: Number(arg) };
@@ -104,10 +106,8 @@ export function hrefFor(route: RemoteRoute): string {
       return "#/local/mixes";
     case "local-mix":
       return `#/local/mix/${encodeURIComponent(route.id)}`;
-    case "local-albums":
-      return "#/local/albums";
-    case "local-artists":
-      return "#/local/artists";
+    case "local-tracks":
+      return "#/local/tracks";
     case "local-album":
       return `#/local/album/${encodeURIComponent(route.id)}`;
     case "local-artist":
@@ -115,7 +115,7 @@ export function hrefFor(route: RemoteRoute): string {
     case "favorites":
       return `#/favorites/${route.kind}`;
     case "playlists":
-      return route.folder === "root" ? "#/playlists" : `#/playlists/${encodeURIComponent(route.folder)}`;
+      return `#/playlists/${encodeURIComponent(route.folder)}`;
     case "page":
       return `#/page/${encodeURIComponent(route.path.slice("pages/".length))}/${encodeURIComponent(route.title)}`;
     case "album":
@@ -174,8 +174,7 @@ export function tabFor(route: RemoteRoute): string {
     case "history":
     case "favorites":
     case "playlists":
-    case "local-albums":
-    case "local-artists":
+    case "local-tracks":
     case "local-album":
     case "local-artist":
     case "local-mixes":
