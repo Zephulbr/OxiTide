@@ -580,7 +580,8 @@ playlists** carousel of playlist cards between Appears on and Similar artists.
 
 **Page-link tiles** (`PageLinkGrid.svelte`: Explore's genres, moods and decades, and the
 same rows on linked pages). TIDAL sends these without artwork, so they are not cards: a
-wrapping grid (`minmax(176px, 1fr)`, 12px gap) of 2.2:1 tiles. Each tile is a two-stop
+wrapping grid (`minmax(176px, 1fr)`, 12px gap, never fewer than two columns, so the phone
+remote uses it as is) of 2.2:1 tiles. Each tile is a two-stop
 OKLCH wash over `--surface-2` inside the lit edge, with the hues hashed from the name
 (`lib/pageLinks.ts`, so a genre keeps its colour) and lightness/chroma/alpha from the
 `--link-wash-l/-c/-a` tokens (dark default; lighter and paler in light theme; thinner in
@@ -2162,6 +2163,13 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   row, Play, Shuffle and both Add-all buttons first load the rest of the list (the header
   buttons are disabled and "Loading the whole list…" shows meanwhile). Unavailable TIDAL tracks are counted
   but never sent, so a list ends at its reported total, not at a page with no rows.
+- **Explore's links:** rows of page links (genres, moods, decades) are the desktop's name tiles
+  (`PageLinkGrid.svelte`), never cards, since TIDAL sends them without artwork. A tile opens its
+  page under its own name (`remote/pages/TidalPage.svelte`); promotions that link out open in the
+  phone's browser, and video pages are left out, as on the desktop.
+- **Now Playing fits the screen:** the artwork (or the lyrics in its place) takes what the
+  controls leave above the tab bar, down to 160px, so no control ends up behind the bar on a
+  short phone. The queue is reached from its tab only.
 - **List filter** (2026-11-18, issue #4): long lists put a pill filter box
   (`remote/components/FilterBox.svelte`: the Search box's look, not sticky, 44px) above the
   list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,

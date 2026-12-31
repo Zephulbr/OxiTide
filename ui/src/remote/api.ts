@@ -89,6 +89,7 @@ export function remoteApi(call: Call) {
     search: (query: string) => call<SearchResults>("search", { query }),
     getHome: () => call<PageSection[]>("get_home"),
     getExplore: () => call<PageSection[]>("get_explore"),
+    getPage: (path: string) => call<PageSection[]>("get_page", { path }),
     getForYou: () => call<PageSection[]>("get_for_you"),
     getFavoriteMixes: () => call<Mix[]>("get_favorite_mixes"),
     getMix: (id: string) => call<MixDetail>("get_mix", { id }),
