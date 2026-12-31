@@ -9,6 +9,11 @@
     "source": "19766ed6",
     "draft": "5f52f732"
   },
+  "common.done": {
+    "status": "machine",
+    "source": "11a6767d",
+    "draft": "fee5c989"
+  },
   "common.retry": {
     "status": "machine",
     "source": "942087cc",
@@ -43,11 +48,6 @@
     "status": "machine",
     "source": "64010fec",
     "draft": "31bff3d0"
-  },
-  "tab.playing": {
-    "status": "machine",
-    "source": "deaf6f9d",
-    "draft": "4b953833"
   },
   "tab.home": {
     "status": "machine",
@@ -379,25 +379,10 @@
     "source": "ce4ee4ef",
     "draft": "8f2110dd"
   },
-  "np.swipeHint": {
-    "status": "machine",
-    "source": "9defd834",
-    "draft": "eacf7a33"
-  },
-  "np.swipeTip": {
-    "status": "machine",
-    "source": "85c91640",
-    "draft": "dcc7c97b"
-  },
   "np.volumeFixedShort": {
     "status": "machine",
     "source": "efa35716",
     "draft": "8dd3a854"
-  },
-  "np.volumeSwipe": {
-    "status": "machine",
-    "source": "a69b98c3",
-    "draft": "df898ea3"
   },
   "np.fadePause": {
     "status": "machine",
@@ -419,6 +404,26 @@
     "source": "898d6391",
     "draft": "2ff75fd9"
   },
+  "volume.label": {
+    "status": "machine",
+    "source": "b10fb966",
+    "draft": "b10fb966"
+  },
+  "volume.tip": {
+    "status": "machine",
+    "source": "82f2cf85",
+    "draft": "116c0051"
+  },
+  "volume.quieter": {
+    "status": "machine",
+    "source": "87c4e2d8",
+    "draft": "a6503ee3"
+  },
+  "volume.louder": {
+    "status": "machine",
+    "source": "631a3533",
+    "draft": "0bfaa3e2"
+  },
   "mini.open": {
     "status": "machine",
     "source": "f51d1e92",
@@ -434,10 +439,65 @@
     "source": "d6dcc364",
     "draft": "5e4580dd"
   },
-  "player.show": {
+  "player.back": {
     "status": "machine",
-    "source": "cefc30c0",
-    "draft": "07732ca2"
+    "source": "3d3c9138",
+    "draft": "d3b3b63a"
+  },
+  "player.panel": {
+    "status": "machine",
+    "source": "d7a6f862",
+    "draft": "b3427ef6"
+  },
+  "next.label": {
+    "status": "machine",
+    "source": "e31da5b2",
+    "draft": "205753c9"
+  },
+  "next.end": {
+    "status": "machine",
+    "source": "308d46c6",
+    "draft": "d7382203"
+  },
+  "next.open": {
+    "status": "machine",
+    "source": "5aef799d",
+    "draft": "27f54a2a"
+  },
+  "next.openEnd": {
+    "status": "machine",
+    "source": "8fe42654",
+    "draft": "1db385f5"
+  },
+  "settings.title": {
+    "status": "machine",
+    "source": "7639236c",
+    "draft": "d8aacb37"
+  },
+  "settings.shape": {
+    "status": "machine",
+    "source": "06e2e29f",
+    "draft": "7f23f752"
+  },
+  "settings.shape.pc": {
+    "status": "machine",
+    "source": "bcf750d9",
+    "draft": "ebe26a04"
+  },
+  "settings.shape.pcNow": {
+    "status": "machine",
+    "source": "491713ca",
+    "draft": "ab88dd8b"
+  },
+  "settings.shape.disc": {
+    "status": "machine",
+    "source": "0c3ae2c7",
+    "draft": "a3797b33"
+  },
+  "settings.shape.sleeve": {
+    "status": "machine",
+    "source": "4bad483c",
+    "draft": "3e0dfaf8"
   },
   "queue.clearTitle": {
     "status": "machine",
@@ -453,11 +513,6 @@
     "status": "machine",
     "source": "fd1d3b4b",
     "draft": "4b1c93b2"
-  },
-  "queue.clearShort": {
-    "status": "machine",
-    "source": "83b12c22",
-    "draft": "2873b8c4"
   },
   "queue.showCurrent": {
     "status": "machine",
@@ -798,6 +853,11 @@
     "status": "machine",
     "source": "faf253cd",
     "draft": "4841d021"
+  },
+  "lyrics.follow": {
+    "status": "machine",
+    "source": "9dadb91b",
+    "draft": "ce4d3069"
   },
   "row.play": {
     "status": "machine",

@@ -177,7 +177,7 @@ describe("the phone's shell", () => {
     await open();
     await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
     await waitFor(() => expect(player().inert).toBe(false));
-    expect(player().style.visibility).not.toBe("hidden");
+    expect(player().querySelector<HTMLElement>(".pane")!.style.visibility).toBe("visible");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close Now Playing" }));
     // The page under it can not be reached meanwhile.
     expect(document.querySelector("main")?.inert).toBe(true);
@@ -186,43 +186,32 @@ describe("the phone's shell", () => {
     expect(location.hash).toBe("#/home");
   });
 
-  it("closes the player with a finger down from anywhere but the volume", async () => {
+  it("closes the player with a finger down from anywhere", async () => {
     Element.prototype.setPointerCapture ??= () => {};
     await open();
-    for (const [selector, closes] of [
-      [".player header", true],
-      [".player .titles h1", true],
-      [".player .transport .play", true],
-      [".player .stage", false],
-      [".player .seek input", false],
-    ] as const) {
+    for (const selector of [
+      ".player header",
+      ".player .titles h1",
+      ".player .transport .play",
+      ".player .turner",
+      ".player .seek",
+      ".player .next",
+    ]) {
       await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
       await waitFor(() => expect(player().inert).toBe(false));
       await pull(selector, 500);
-      expect([selector, player().inert]).toEqual([selector, closes]);
-      if (!closes) history.back();
-      await waitFor(() => expect(player().inert).toBe(true));
+      expect([selector, player().inert]).toEqual([selector, true]);
     }
-    expect(count("play_pause")).toBe(0);
-  });
-
-  it("closes from the cover too while the PC's volume is fixed", async () => {
-    state = pcState({ volumeFixed: true });
-    await open();
-    await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
-    await waitFor(() => expect(player().inert).toBe(false));
-    await pull(".player .stage", 500);
-    await waitFor(() => expect(player().inert).toBe(true));
-    expect(count("set_volume")).toBe(0);
+    for (const method of ["play_pause", "seek", "set_volume"]) expect(count(method)).toBe(0);
   });
 
   it("shows the queue inside the player, one step of Back over it", async () => {
     await open();
     await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Queue" }));
-    await screen.findByText("Song 3");
+    await fireEvent.click(await screen.findByRole("button", { name: "Up next: Song 3. Open the queue" }));
+    await screen.findByRole("button", { name: "Remove Song 3" });
     history.back();
-    await waitFor(() => expect(screen.queryByText("Song 3")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Song 3" })).toBeNull());
     expect(player().inert).toBe(false);
     await fireEvent.click(screen.getByRole("button", { name: "Close Now Playing" }));
     await waitFor(() => expect(player().inert).toBe(true));
@@ -242,7 +231,7 @@ describe("the phone's shell", () => {
 
   it("brings the player along with the old address of the queue", async () => {
     await open("#/queue");
-    await screen.findByText("Song 3");
+    await screen.findByRole("button", { name: "Remove Song 3" });
     expect(player().inert).toBe(false);
     history.back();
     await settled();

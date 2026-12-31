@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from "../../lib/components/Icon.svelte";
   import { formatDuration } from "../../lib/format";
-  import Art from "../components/Art.svelte";
+  import Art from "./Art.svelte";
   import { useRemote } from "../context";
   import { art } from "../convert";
   import { motion } from "../motion";
@@ -10,10 +10,10 @@
   import { untrack } from "svelte";
   import type { TrackRef } from "../../lib/api";
 
+  /// The queue in the player (RM2-D21), in a box that scrolls by itself. The keys for it are in the bar above.
   const { store, api, actions } = useRemote();
 
   const ROW = 64;
-  /// The queue scrolls inside the player.
   let scroller = $state<HTMLElement | null>(null);
   let scrolled = $state(0);
   let view = $state(800);
@@ -37,7 +37,7 @@
     scroller?.scrollTo?.({ top, behavior: smooth && motion(1) > 0 ? "smooth" : "auto" });
   }
 
-  // Open on the current track (like the desktop queue rail); afterwards
+  // Open on the current track (like the desktop queue rail; it is made anew every time it opens); afterwards
   // follow it to the next track only while its row was on screen, so a
   // listener who scrolled away to browse is left where they are.
   let followed: { index: number; id: TrackRef | null } | null = null;
@@ -78,16 +78,8 @@
     void task.catch((e) => actions.fail(e));
   }
 
-  function jumpToCurrent() {
+  export function showCurrent() {
     if (currentIndex !== null) scrollToRow(currentIndex, true);
-  }
-
-  function confirmClear() {
-    actions.sheet = {
-      title: t("queue.clearTitle"),
-      subtitle: t("queue.clearSubtitle"),
-      items: [{ label: t("queue.clear"), icon: "x", run: () => run(api.queueClear()) }],
-    };
   }
 
   function startDrag(event: PointerEvent, index: number) {
@@ -109,20 +101,11 @@
 </script>
 
 <div
-  class="page scroller"
+  class="scroller"
   bind:this={scroller}
   bind:clientHeight={view}
   onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
 >
-  <header class="page-head">
-    <h1>{t("tab.queue")}</h1>
-    {#if currentIndex !== null}
-      <button class="icon-btn" aria-label={t("queue.showCurrent")} onclick={jumpToCurrent}>
-        <Icon name="circle-dot" size={20} />
-      </button>
-    {/if}
-    <button class="pill" disabled={total === 0} onclick={confirmClear}>{t("queue.clearShort")}</button>
-  </header>
   {#if total === 0}
     <p class="muted">{t("queue.empty")}</p>
   {:else}
@@ -185,10 +168,11 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
-    padding: 8px var(--remote-gutter) calc(24px + env(safe-area-inset-bottom));
+    padding: 0 var(--remote-gutter) calc(24px + env(safe-area-inset-bottom));
   }
   .count {
-    margin: -8px 0 8px;
+    margin: 2px 0 6px;
+    font-size: 13px;
   }
   .list {
     position: relative;

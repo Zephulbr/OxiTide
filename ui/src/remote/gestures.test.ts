@@ -80,6 +80,9 @@ describe("what a move does", () => {
     expect(meaning("cover", "y", 1, tab)).toBe("player");
     expect(meaning("cover", "y", -1, tab)).toBe("panel");
     expect(meaning("cover", "x", 1, tab)).toBe("skip");
+    expect(meaning("seek", "y", 1, tab)).toBe("player");
+    expect(meaning("seek", "y", -1, tab)).toBeNull();
+    expect(meaning("seek", "x", 1, tab)).toBeNull();
     expect(meaning("next", "y", -1, tab)).toBe("panel");
     expect(meaning("next", "x", 1, tab)).toBeNull();
     expect(meaning("parked", "y", 1, tab)).toBe("panel");

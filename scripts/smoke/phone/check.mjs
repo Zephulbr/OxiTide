@@ -2,7 +2,7 @@
 // it with the measures of the spec (2026-12-31-oxitide-phone-remote-2-design.md, §5).
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/check.mjs [--browser chromium|firefox] [--width 385] [--shots <dir>]
+//   node scripts/smoke/phone/check.mjs [--browser chromium|firefox] [--width 385] [--part shell|player] [--shots <dir>]
 //
 // Exit code 0 when every check holds. A headless browser has no address bar, no keyboard and no edge of the screen
 // that means Back: those, and how smooth it is, only a phone can show. A finger made by Firefox's test interface
@@ -22,12 +22,15 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : n
 const shots = option("--shots");
 /// The smallest phone still sold, a common small one, the owner's, a large one. The heights are with the address bar.
 const SCREENS = [[320, 568], [360, 640], [385, 734], [412, 800]].filter(([w]) => !option("--width") || w === Number(option("--width")));
+/// The bottom, the tabs and the way into the player and out of it; and what is in the player.
+const PARTS = ["shell", "player"].filter((name) => !option("--part") || name === option("--part"));
 const BROWSERS = ["chromium", "firefox"].filter((name) => !option("--browser") || name === option("--browser"));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /// Runs in the page: what the checks look at.
 const LOOK = `(() => {
+  if (!document.body) return {};
   const box = (selector) => {
     const el = document.querySelector(selector);
     if (!el) return null;
@@ -36,7 +39,8 @@ const LOOK = `(() => {
       seen: s.visibility !== "hidden" && s.display !== "none" ? Number(s.opacity) : 0 };
   };
   const player = document.querySelector("section.player");
-  const face = document.querySelector(".player .face > *");
+  const pane = player && getComputedStyle(player.querySelector(".pane"));
+  const face = document.querySelector(".player .face");
   const list = document.querySelector(".player .scroller");
   return {
     hash: location.hash, y: scrollY, room: document.documentElement.scrollHeight - innerHeight,
@@ -46,22 +50,29 @@ const LOOK = `(() => {
     words: box(".small .words"), play: box(".small .play"), skip: box(".small .play + .key"),
     title: document.querySelector(".small .words b")?.textContent,
     ring: box(".small .ring"),
-    open: !!player && !player.inert && getComputedStyle(player).visibility === "visible" && getComputedStyle(player).clipPath === "none",
-    shut: !!player && player.inert && getComputedStyle(player).visibility === "hidden",
+    open: !!player && !player.inert && pane.visibility === "visible" && pane.clipPath === "none",
+    shut: !!player && player.inert && pane.visibility === "hidden",
     over: face ? face.scrollHeight - face.clientHeight : null,
     list: list ? list.scrollTop : null,
     page: document.querySelector("main .sheet.top h1")?.textContent ?? null,
     message: box(".toast"), keys: box(".player .transport"),
+    // In the player: the cover, the place for it, the line round it and what lies on it.
+    fly: box(".fly"), deck: box(".deck"), spot: box(".spot"), line: box(".player .ring"), label: box(".hub"), says: box(".says"),
+    turned: document.querySelector(".fly .record") ? getComputedStyle(document.querySelector(".fly .record")).rotate : null,
+    corners: document.querySelector(".fly") ? parseFloat(getComputedStyle(document.querySelector(".fly")).borderTopLeftRadius) : null,
+    louder: box(".over .key:last-child"), quieter: box(".over .key"), playing: document.querySelector(".player h1 .ellipsis")?.textContent,
+    seek: box(".seek"), next: box(".next"), sung: document.querySelector(".lyrics [aria-current]")?.textContent.trim() ?? null,
+    follow: box(".follow"), sheet: document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? null, sleeve: !!player?.classList.contains("sleeve"),
   };
 })()`;
 
-async function run(browser, width, height, dir) {
+async function run(part, browser, width, height, dir) {
   const pc = createPc();
   const port = await pc.listen();
   const page = await launch(browser, dir, { width, height });
   const failed = [];
   let held = 0;
-  const name = `${browser} ${width}`;
+  const name = `${browser} ${width} ${part}`;
   const check = (what, holds, seen) => {
     if (holds) held += 1;
     else failed.push(`${name}: ${what}${seen === undefined ? "" : ` (${JSON.stringify(seen)})`}`);
@@ -86,7 +97,10 @@ async function run(browser, width, height, dir) {
     return asked(method) > was;
   };
 
-  try {
+  const spot = (selector, i = 0) =>
+    page.eval(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${i}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+
+  async function shell() {
     await page.goto(`http://127.0.0.1:${port}/remote`);
     // The glass slides out of the cover first.
     let now = await until((s) => near(s.glass?.right, 10, 0.2) && s.room > 800, 8000);
@@ -214,37 +228,25 @@ async function run(browser, width, height, dir) {
     await page.drag(grip, [grip[0], grip[1] - height * 0.55], 320, 0);
     now = await until((s) => s.open);
     check("pulled up, the small player becomes the player", now.open);
-    // By its header: up and down on the big cover is still the volume.
     await page.drag([width * 0.85, 28], [width * 0.85, 28 + height * 0.55], 320, 0);
     now = await until((s) => s.shut);
     check("pulled down, it goes back", now.shut);
     await sleep(300);
 
-    // The player is pulled down from anywhere, but on the big cover up and down is the volume.
-    const spot = (selector) => page.eval(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
-    for (const [what, selector] of [["title", ".player .titles"], ["times", ".player .times"], ["play key", ".player .transport .play"]]) {
+    // From anywhere (RM2-D16). On the outer part of the cover a finger turns the volume; its middle is no exception.
+    for (const [what, selector] of [["title", ".player .titles"], ["seek line", ".player .seek"], ["play key", ".player .transport .play"], ["cover", ".player .turner"]]) {
       await page.tap(middle((await look()).words));
       await until((s) => s.open);
       await sleep(250);
-      was = asked("play_pause");
+      const before = pc.calls.length;
       const start = await spot(selector);
       await page.drag(start, [start[0], Math.min(height - 4, start[1] + height * 0.3)], 160, 0);
       now = await until((s) => s.shut);
       check(`a finger down on the ${what} closes it`, now.shut);
-      check("and presses nothing", asked("play_pause") === was);
+      const done = pc.calls.slice(before).filter((c) => ["play_pause", "seek", "set_volume"].includes(c.method));
+      check("and does nothing else", done.length === 0, done);
       await sleep(300);
     }
-    await page.tap(middle((await look()).words));
-    await until((s) => s.open);
-    await sleep(250);
-    was = asked("set_volume");
-    const big = await spot(".player .stage");
-    await page.drag(big, [big[0], big[1] + 90], 200, 0);
-    check("a finger down on the big cover is the volume", await past("set_volume", was));
-    check("and leaves the player open", (await look()).open);
-    await page.eval("history.back()");
-    await until((s) => s.shut);
-    await sleep(300);
     now = await look();
     await page.drag(middle(now.words), [middle(now.words)[0], middle(now.words)[1] - 50], 300, 200);
     await sleep(600);
@@ -255,7 +257,7 @@ async function run(browser, width, height, dir) {
     await page.tap(middle(now.words));
     await until((s) => s.open);
     await sleep(200);
-    await page.tap(await page.eval(`(() => { const r = document.querySelectorAll(".player .seg button")[1].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    await page.tap(middle((await look()).next));
     now = await until((s) => s.list !== null);
     await sleep(500);
     const top = (await look()).list;
@@ -295,6 +297,180 @@ async function run(browser, width, height, dir) {
     await page.eval("history.back()");
     now = await until((s) => s.hash === "#/home" && near(s.y, place, 2));
     check("Back leads to Home, where it was left", place > 400 && now.hash === "#/home" && near(now.y, place, 2), [now.hash, now.y, place]);
+  }
+
+  async function player() {
+    await page.goto(`http://127.0.0.1:${port}/remote`);
+    let now = await until((s) => near(s.glass?.right, 10, 0.2), 8000);
+    // The tip for the first time has its own check.
+    await page.eval(`localStorage.setItem("oxi.volumeTurn", "1")`);
+    await page.tap(middle(now.words));
+    await until((s) => s.open);
+    await sleep(400);
+    now = await look();
+
+    /* ---- The cover (RM2-D17) ---- */
+    const [cx, cy] = middle(now.deck);
+    const size = now.fly.w;
+    check("the big cover is in the middle of its place", near(middle(now.fly)[0], cx) && near(middle(now.fly)[1], cy), [middle(now.fly), [cx, cy]]);
+    check("it takes what the controls leave", size >= Math.min(now.deck.w - 32, now.deck.h - 46) && size > width * 0.4, [size, now.deck]);
+    check("all of it fits", now.over <= 1 && now.wide <= 0, [now.over, now.wide]);
+    check("it is a record", near(now.corners, 50), now.corners);
+    const other = await until((s) => s.turned !== now.turned, 1000);
+    check("that turns", other.turned !== now.turned, other.turned);
+    await page.tap(await spot(".player .transport .play"));
+    await sleep(1300);
+    const stood = (await look()).turned;
+    await sleep(300);
+    check("and runs out on pause", (await look()).turned === stood, stood);
+    await page.tap(await spot(".player .transport .play"));
+    const small = await page.eval(`[...document.querySelectorAll(".player header button, .player .face button, .player .face a")].filter((b) => b.matches("button")).map((b) => { const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label") ?? b.textContent.trim(), Math.round(r.width), Math.round(r.height)]; }).filter(([, w, h]) => w < 44 || h < 44)`);
+    check("every key is at least 44 each way", small.length === 0, small);
+
+    /* ---- The volume (RM2-D18) ---- */
+    const arm = size * 0.44;
+    const level = () => pc.state().volume;
+    const turn = async (side, dy) => {
+      const was = level();
+      await page.drag([cx + side * arm, cy - dy / 2], [cx + side * arm, cy + dy / 2], 420, 60);
+      await sleep(200);
+      return Math.round((level() - was) * 100) / 100;
+    };
+    const far = size * 0.18;
+    const first = await turn(1, far);
+    check("a turn clockwise is louder", first > 0.1 && first < 0.4, first);
+    now = await look();
+    check("the line and the number show it", now.line.seen === 1 && now.says.seen === 1 && now.label.seen === 1, [now.line.seen, now.says.seen]);
+    await shot("volume");
+    const back = await turn(1, -far);
+    check("the other way it is as much quieter", near(back, -first, 0.03), back);
+    const left = await turn(-1, -far);
+    check("on the left side up is clockwise", left > 0.1, left);
+    check("and none of that closed the player", (await look()).open);
+    now = await until((s) => s.line.seen === 0, 3000);
+    check("the line goes away", now.line.seen === 0, now.line.seen);
+    await page.tap([cx - size * 0.3, cy]);
+    now = await until((s) => s.louder?.seen === 1);
+    check("a tap on the cover brings − and +, 44 wide, on the screen", near(now.louder?.w, 44) && near(now.quieter?.w, 44) && now.louder.right >= 4 && now.quieter.x >= 4, [now.louder, now.quieter]);
+    check("over the title, not on it", now.louder.y + now.louder.h <= (await spot(".player .titles"))[1], now.louder);
+    let volume = level();
+    await page.tap(middle(now.louder));
+    await sleep(200);
+    check("+ is 2 more", near(level() - volume, 0.02, 0.001), level() - volume);
+    volume = level();
+    await page.tap([cx, cy]);
+    await sleep(200);
+    const muted = level();
+    await page.tap([cx, cy]);
+    await sleep(200);
+    check("a tap on the label mutes, another one brings it back", muted === 0 && level() === volume, [muted, level()]);
+    await page.tap([cx - size * 0.3, cy]);
+    now = await until((s) => !s.louder);
+    check("a tap on the cover puts them away", !now.louder);
+
+    /* ---- Next and back (RM2-D19) ---- */
+    for (const [way, method, by] of [["right is the next track", "next", 1], ["left is the one before", "queue_jump", -1]]) {
+      const [index, was, title] = [pc.state().currentIndex, asked(method), now.playing];
+      await page.drag([cx, cy], [cx + by * 110, cy + 3], 160);
+      check(`a swipe to the ${way}`, (await past(method, was)) && pc.state().currentIndex === index + by, pc.state().currentIndex - index);
+      now = await until((s) => s.playing !== title && near(middle(s.fly)[0], cx, 0.5) && s.fly.seen === 1, 3000);
+      check("and its cover is in place", now.playing !== title && near(middle(now.fly)[0], cx, 0.5) && now.fly.seen === 1, [now.playing, middle(now.fly)[0], now.fly.seen]);
+      await sleep(200);
+    }
+
+    /* ---- The seek line (RM2-D20) ---- */
+    let was = asked("seek");
+    const y = now.seek.y + 18;
+    const along = page.drag([now.seek.x + now.seek.w * 0.3, y], [now.seek.x + now.seek.w * 0.75, y], 300, 500);
+    await sleep(600);
+    check("nothing is sought while the finger is down", asked("seek") === was);
+    await shot("seek");
+    await along;
+    check("and once it lifts, the place under it", await past("seek", was));
+    const { durationMs } = pc.state();
+    const sought = pc.calls.filter((c) => c.method === "seek").pop()?.params.positionMs;
+    check("which is three quarters in", near(sought / durationMs, 0.75, 0.01), sought / durationMs);
+
+    /* ---- The queue and the lyrics (RM2-D21, D30) ---- */
+    await page.tap(middle((await look()).next));
+    now = await until((s) => s.list !== null && near(s.fly.w, 52, 0.5));
+    await sleep(300);
+    now = await look();
+    const parked = middle(now.spot);
+    check("the tile opens the queue, with the cover small above it", near(now.fly.w, 52) && near(middle(now.fly)[0], parked[0]) && near(middle(now.fly)[1], parked[1]), [now.fly, now.spot]);
+    was = asked("next");
+    await page.drag([width * 0.5, parked[1]], [width * 0.5 + 110, parked[1] + 2], 160);
+    check("a swipe there is the next track too", await past("next", was));
+    await sleep(900);
+    was = asked("seek");
+    await page.tap(await spot(".player .seg button", 1));
+    now = await until((s) => s.sung !== null);
+    await sleep(700);
+    check("the lyrics follow the song", now.sung !== null, now.sung);
+    await shot("lyrics");
+    // The line after the one that is sung.
+    await page.tap(await page.eval(`(() => { const r = document.querySelector(".lyrics [aria-current]").nextElementSibling.getBoundingClientRect(); return [r.x + 60, r.y + r.height / 2]; })()`));
+    check("a tap on a line goes there", await past("seek", was));
+    await page.drag([width / 2, height * 0.7], [width / 2, height * 0.5], 200, 40);
+    now = await until((s) => s.follow?.seen === 1);
+    check("a finger that scrolls them stops the following", now.follow?.seen === 1 && now.follow.h >= 44, now.follow);
+    // Chromium takes a tap while they still glide for the end of that.
+    await sleep(700);
+    await page.tap(middle(now.follow));
+    now = await until((s) => !s.follow);
+    check("and the key takes it up again", !now.follow);
+    await page.drag([width * 0.45, parked[1]], [width * 0.45, parked[1] + height * 0.4], 200);
+    now = await until((s) => s.list === null && near(s.fly.w, size, 0.5));
+    check("pulled down by the small cover, the big one is back, and the player stays", now.open && near(now.fly.w, size, 0.5), [now.open, now.fly.w]);
+    await sleep(200);
+    const title = await spot(".player .titles");
+    await page.drag(title, [title[0], title[1] - height * 0.35], 200);
+    now = await until((s) => s.list !== null && near(s.fly.w, 52, 0.5));
+    check("a finger up brings the queue", now.list !== null && now.open, now.list);
+    await page.eval("history.back()");
+    await until((s) => s.list === null && near(s.fly.w, size, 0.5));
+
+    /* ---- The other shape (RM2-D17) ---- */
+    pc.say({ coverShape: "sleeve" });
+    const upright = (s) => s.sleeve && s.corners < 2 && ["none", "0deg", ""].includes(s.turned);
+    now = await until(upright);
+    check("the PC's sleeve is this one's too, upright and still", upright(now), [now.corners, now.turned]);
+    check("it has no label", now.label.seen === 0, now.label.seen);
+    await sleep(500);
+    await page.tap([cx - size * 0.3, cy]);
+    now = await until((s) => s.louder?.seen === 1 && s.label.seen === 1);
+    check("but one comes up with the volume", now.label.seen === 1 && now.louder?.seen === 1, now.label.seen);
+    await shot("sleeve");
+    await page.tap(await spot(".player header .icon-btn", 1));
+    await until((s) => s.sheet !== null);
+    await sleep(300);
+    await page.tap(await page.eval(`(() => { const all = document.querySelectorAll("[role=dialog] button"); const one = [...all].find((b) => b.textContent.trim() === "Remote settings"); one.scrollIntoView({ block: "center" }); const r = one.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    now = await until((s) => s.sheet === "Remote settings");
+    await sleep(300);
+    await page.tap(await spot(".shapes button", 1));
+    now = await until((s) => !s.sleeve);
+    check("Remote settings have a shape of its own", now.sheet === "Remote settings" && !now.sleeve, [now.sheet, now.sleeve]);
+    check("nothing is wider than the screen there", now.wide <= 0, now.wide);
+    await shot("settings");
+    await page.eval("history.back()");
+    await until((s) => s.sheet === null);
+
+    /* ---- All that it can have to say at once (RM2-D22) ---- */
+    pc.say({ volumeFixed: true, bitPerfect: true, dspStages: ["EQ", "ReplayGain"], castAvailable: true, castDevice: "The living room's big old player" });
+    await sleep(700);
+    now = await look();
+    check("with a cast and every badge all of it still fits", now.over <= 1 && now.wide <= 0, [now.over, now.wide]);
+    check("and there is a cover", now.fly.w >= 80, now.fly.w);
+    was = asked("set_volume");
+    const [x, z] = middle(now.deck);
+    await page.drag([x + now.fly.w * 0.44, z - 25], [x + now.fly.w * 0.44, z + 25], 420, 60);
+    now = await until((s) => s.message !== null, 1000);
+    check("a turn at a fixed volume says so, and changes nothing", now.message !== null && asked("set_volume") === was && now.open, now.message);
+    await shot("full");
+  }
+
+  try {
+    await (part === "shell" ? shell() : player());
     check("the page asked nothing the PC does not know, and nothing went wrong", page.log.length === 0, page.log.slice(0, 4));
   } catch (e) {
     failed.push(`${name}: stopped: ${e.stack ?? e}`);
@@ -315,13 +491,13 @@ for (const name of missing) console.log(`${name}: not found, left out (PHONE_${n
 if (missing.length === BROWSERS.length) process.exit(1);
 if (shots) await mkdir(shots, { recursive: true });
 const dir = await mkdtemp(path.join(os.tmpdir(), "oxitide-phone-"));
-const jobs = BROWSERS.filter((name) => find(name)).flatMap((name) => SCREENS.map(([w, h]) => [name, w, h]));
+const jobs = PARTS.flatMap((part) => BROWSERS.filter((name) => find(name)).flatMap((name) => SCREENS.map(([w, h]) => [part, name, w, h])));
 const results = [];
-// Two at a time: more would make each other's fingers late.
+// Three at a time: more would make each other's fingers late.
 const next = async () => {
   for (let job = jobs.shift(); job; job = jobs.shift()) results.push(await run(...job, dir));
 };
-await Promise.all([next(), next()]);
+await Promise.all([next(), next(), next()]);
 await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {});
 for (const { name, held, failed } of results.sort((a, b) => a.name.localeCompare(b.name))) {
   console.log(`${name}: ${held} hold, ${failed.length} do not`);

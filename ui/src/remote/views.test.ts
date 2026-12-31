@@ -5,13 +5,14 @@ import type { LyricsDto, PageItem, PageSection, RemoteState, Track } from "../li
 import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
 import Lyrics from "./components/Lyrics.svelte";
-import { REMOTE_KEY } from "./context";
+import Player from "./components/Player.svelte";
+import { FRAME_KEY, REMOTE_KEY } from "./context";
 import Favorites from "./pages/Favorites.svelte";
 import Feed from "./pages/Feed.svelte";
-import NowPlaying from "./pages/NowPlaying.svelte";
 import Playlist from "./pages/Playlist.svelte";
 import Search from "./pages/Search.svelte";
 import TidalPage from "./pages/TidalPage.svelte";
+import { noStandIns, openFrame, standInForLayout } from "./playerFixture";
 import { RemoteStore } from "./store.svelte";
 
 /// Phone views against a fake API: the context every page reads.
@@ -23,7 +24,10 @@ function setup(api: Partial<RemoteApi>) {
     },
   });
   const actions = new RemoteActions(full);
-  const context = new Map<unknown, unknown>([[REMOTE_KEY, { api: full, store, actions }]]);
+  const context = new Map<unknown, unknown>([
+    [REMOTE_KEY, { api: full, store, actions }],
+    [FRAME_KEY, openFrame()],
+  ]);
   return { store, actions, context };
 }
 
@@ -64,6 +68,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 afterEach(() => {
   cleanup();
+  noStandIns();
   sessionStorage.clear();
 });
 
@@ -73,35 +78,26 @@ describe("state events for the same track", () => {
     const getLyrics = vi.fn(async () => lyrics);
     const { context } = setup({ getLyrics });
     const current = remoteState().current!;
-    const view = render(Lyrics, { props: { track: current, positionMs: 0 }, context });
+    const view = render(Lyrics, { props: { track: current }, context });
     await screen.findByText("la la");
     // A pause or volume change re-sends the whole state: a new object, same track.
-    await view.rerender({ track: { ...current }, positionMs: 0 });
+    await view.rerender({ track: { ...current } });
     await sleep(0);
     expect(getLyrics).toHaveBeenCalledTimes(1);
     expect(screen.getByText("la la")).toBeTruthy();
   });
 
-  it("keep Now Playing's artist and album links", async () => {
+  it("keep the player's artist and album links", async () => {
+    standInForLayout();
     const getTrack = vi.fn(async (id: number) => track(id, "One"));
     const { store, context } = setup({ getTrack });
     store.applyState(remoteState(), true);
-    render(NowPlaying, { context });
+    render(Player, { props: { near: true, onsettle: () => {} }, context });
     await waitFor(() => expect(screen.getByRole("link", { name: "A" })).toBeTruthy());
     store.applyState(remoteState({ playing: false }), false);
     await sleep(0);
     expect(getTrack).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "A" })).toBeTruthy();
-  });
-});
-
-describe("Now Playing", () => {
-  it("leaves the queue to the switch above it", () => {
-    const { store, context } = setup({ getTrack: async (id) => track(id, "One") });
-    store.applyState(remoteState(), true);
-    render(NowPlaying, { context });
-    expect(screen.getByRole("button", { name: "Lyrics" })).toBeTruthy();
-    expect(document.querySelector('a[href="#/queue"]')).toBeNull();
   });
 });
 

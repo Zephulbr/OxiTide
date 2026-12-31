@@ -111,6 +111,43 @@ export function playerFrame(from: Box, width: number, height: number, open: numb
   };
 }
 
+/// A place for the cover: its middle, from the screen's top left corner, and how wide it is.
+export interface Spot {
+  x: number;
+  y: number;
+  size: number;
+}
+
+export interface CoverMoves {
+  /// How far the player is open, and the queue or the lyrics in it.
+  open: number;
+  up: number;
+  /// 1 for a sleeve, 0 for a record.
+  square: number;
+  /// 1 when only the cover is left at the bottom.
+  lone: number;
+  /// How far a swipe or a new track has it off its place, sideways.
+  slid?: number;
+  /// How far a paused sleeve has stepped back.
+  back?: number;
+}
+
+/// The one cover there is, on its way from the small player (`small`, `corners` in % of its size) to the player's
+/// big one (`deck`), and from there to where it is small over the queue (`parked`). `disc` is how much of a record
+/// it is by now: at 1 it can turn.
+export function coverAt(small: Spot, corners: number, deck: Spot, parked: Spot, moves: CoverMoves) {
+  const { open, up, square, lone, slid = 0, back = 0 } = moves;
+  const step = 1 - 0.055 * square * back * smooth(0.6, 1, open) * (1 - up);
+  const big = lerp(50, lerp(1.3, 11.5, up), square);
+  return {
+    x: lerp(small.x, lerp(deck.x, parked.x, up), open) + slid * smooth(0.3, 0.7, open),
+    y: lerp(small.y, lerp(deck.y, parked.y, up), open),
+    size: lerp(small.size, lerp(deck.size, parked.size, up) * step, open),
+    corners: lerp(corners, big, smooth(0, 0.7, open)),
+    disc: (1 - square) * Math.max(lone, smooth(0, 1, open)),
+  };
+}
+
 /// The small player's lit upper edge, from the cover to round its far corner: the progress runs along it.
 export function edgePath(b: Bottom): string {
   const radius = RADIUS * b.scale;

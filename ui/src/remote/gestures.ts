@@ -38,6 +38,11 @@ export class Finger {
     return this.trail[this.trail.length - 1].y;
   }
 
+  /// When it was last heard of.
+  get t(): number {
+    return this.trail[this.trail.length - 1].t;
+  }
+
   /// Travel since it decided: what decided does not count, so nothing jumps by it.
   get dx(): number {
     return this.axis ? this.x - this.from.x : 0;
@@ -77,8 +82,10 @@ export type Zone =
   | "small"
   /// Explore's search bar.
   | "search"
-  /// The player's big cover and the space round it.
+  /// The player's big cover and all round it, but for what follows.
   | "cover"
+  /// The seek line, along which a finger seeks.
+  | "seek"
   /// The tile that shows what comes next.
   | "next"
   /// The cover parked over the open queue or lyrics.
@@ -108,6 +115,8 @@ export function meaning(
     case "cover":
       if (sideways) return "skip";
       return down ? "player" : "panel";
+    case "seek":
+      return down ? "player" : null;
     case "next":
       if (sideways) return null;
       return down ? "player" : "panel";
@@ -165,6 +174,9 @@ export function endsOpen(at: number, speedY: number): boolean {
   if (Math.abs(speedY) >= 0.35) return speedY < 0;
   return at > 0.5;
 }
+
+/// How far a finger goes for the queue to come all the way up, in heights of the screen.
+export const PANEL_TRAVEL = 0.62;
 
 /// How far down the cover that stays is pulled for all of the bottom to be back.
 export const BOTTOM_TRAVEL = 46;

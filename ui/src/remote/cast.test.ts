@@ -1,17 +1,18 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteCastDevice, RemoteState } from "../lib/api";
 import { RemoteActions } from "./actions.svelte";
 import { remoteApi, type RemoteApi } from "./api";
+import Player from "./components/Player.svelte";
 import Sheet from "./components/Sheet.svelte";
 import SmallPlayer from "./components/SmallPlayer.svelte";
 import { FRAME_KEY, REMOTE_KEY } from "./context";
-import { Nav } from "./nav.svelte";
-import NowPlaying from "./pages/NowPlaying.svelte";
+import { noStandIns, openFrame, standInForLayout } from "./playerFixture";
 import { RemoteError, type Call } from "./rpc";
-import { Shell } from "./shell";
 import { RemoteStore } from "./store.svelte";
+
+const PLAYER = { near: true, onsettle: () => {} };
 
 const DEVICES: RemoteCastDevice[] = [
   { id: "txt-den", name: "Den", found: true },
@@ -33,7 +34,10 @@ function setup(api: Partial<RemoteApi> = {}) {
     },
   });
   const actions = new RemoteActions(full);
-  const context = new Map<unknown, unknown>([[REMOTE_KEY, { api: full, store, actions }]]);
+  const context = new Map<unknown, unknown>([
+    [REMOTE_KEY, { api: full, store, actions }],
+    [FRAME_KEY, openFrame()],
+  ]);
   return { api: full, store, actions, context };
 }
 
@@ -61,7 +65,11 @@ function remoteState(patch: Partial<RemoteState> = {}): RemoteState {
 
 const sleep = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-afterEach(cleanup);
+beforeEach(standInForLayout);
+afterEach(() => {
+  cleanup();
+  noStandIns();
+});
 
 describe("the phone's cast commands", () => {
   it("send the allowlisted methods with camelCase params", async () => {
@@ -84,7 +92,7 @@ describe("Play on", () => {
   it("is offered from the PC's state, with no browse until it is opened", async () => {
     const { store, context, api } = setup();
     store.applyState(remoteState({ castAvailable: true }), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     await waitFor(() => expect(playOn()).toBeTruthy());
     store.applyState(remoteState({ castAvailable: true, playing: false }), false);
     await sleep();
@@ -97,7 +105,7 @@ describe("Play on", () => {
   ])("is hidden when %s", async (_why, patch) => {
     const { store, context, api } = setup();
     store.applyState(remoteState(patch), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     await sleep();
     expect(playOn()).toBeNull();
     expect(api.castDevices).not.toHaveBeenCalled();
@@ -122,7 +130,7 @@ describe("Play on", () => {
       .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const { store, context, actions, api } = setup({ castDevices });
     store.applyState(remoteState({ castAvailable: true }), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     render(Sheet, { context });
     await waitFor(() => expect(playOn()).toBeTruthy());
 
@@ -182,7 +190,7 @@ describe("the phone while the PC casts", () => {
   it("names the device and stops it, with no browse until Play on opens", async () => {
     const { store, context, api } = setup();
     store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     expect(screen.getByText("Playing on Den")).toBeTruthy();
     expect(api.castDevices).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Stop playback on Den" }));
@@ -200,7 +208,7 @@ describe("the phone while the PC casts", () => {
     ];
     const { store, context, actions, api } = setup({ castDevices: vi.fn(async () => both) });
     store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     render(Sheet, { context });
     const playOn = await waitFor(() => screen.getByRole("button", { name: "Play on" }));
     await fireEvent.click(playOn);
@@ -223,7 +231,7 @@ describe("the phone while the PC casts", () => {
   it("words the device ending the cast to fit a stop on it and another app", async () => {
     const { store, context } = setup();
     store.applyState(remoteState({ playing: false }), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     store.handle("error", JSON.stringify({ code: "cast_device_ended", message: "Den: device_ended" }));
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(
@@ -246,7 +254,6 @@ describe("the phone while the PC casts", () => {
   it("shows the device on the small player in the artist's place", () => {
     const { store, context } = setup();
     store.applyState(remoteState({ castDevice: "Den" }), true);
-    context.set(FRAME_KEY, { nav: new Nav(), shell: new Shell() });
     const props = { track: store.state!.current!, onnear: () => {}, onsettle: () => {} };
     render(SmallPlayer, { props, context });
     expect(screen.getByText("Playing on Den")).toBeTruthy();
@@ -256,7 +263,7 @@ describe("the phone while the PC casts", () => {
   it("words a cast's playback error and offers no retry, which would play on the PC", async () => {
     const { store, context } = setup();
     store.applyState(remoteState({ playing: false }), true);
-    render(NowPlaying, { context });
+    render(Player, { props: PLAYER, context });
     store.handle("error", JSON.stringify({ code: "cast_lost", message: "socket closed" }));
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(

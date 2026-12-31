@@ -9,7 +9,7 @@ import { t } from "./i18n.svelte";
 
 export interface SheetItem {
   label: string;
-  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x" | "speaker";
+  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x" | "speaker" | "settings";
   /// A second, muted line.
   detail?: string;
   disabled?: boolean;
@@ -20,6 +20,8 @@ export interface Sheet {
   title: string;
   subtitle?: string;
   items: SheetItem[];
+  /// *Remote settings*: what this phone keeps for itself, instead of a list to choose from.
+  settings?: boolean;
 }
 
 const MAX_TRACKS = 5000;
@@ -206,8 +208,9 @@ export class RemoteActions {
   }
 
   /// The per-row menu (spec §6.5): play next, queue, playlist, favorite, go
-  /// to. The TIDAL-only entries are left out for another source's row.
-  openTrack(row: RowTrack) {
+  /// to. The TIDAL-only entries are left out for another source's row. The player's own (`playing`) also has
+  /// *Remote settings* (RM2-D17).
+  openTrack(row: RowTrack, playing = false) {
     void this.ensureFavorites();
     const tidal = tidalId(row.trackId);
     const items: SheetItem[] = [
@@ -234,6 +237,10 @@ export class RemoteActions {
       row.artistRoute ?? (row.artistId !== null ? { name: "artist", id: row.artistId } : null);
     if (artistRoute !== null) {
       items.push({ label: t("menu.goToArtist"), icon: "music", run: () => this.go(hrefFor(artistRoute)) });
+    }
+    if (playing) {
+      const settings: Sheet = { title: t("settings.title"), items: [], settings: true };
+      items.push({ label: settings.title, icon: "settings", run: () => void (this.sheet = settings) });
     }
     this.sheet = { title: row.title, subtitle: row.artist, items };
   }

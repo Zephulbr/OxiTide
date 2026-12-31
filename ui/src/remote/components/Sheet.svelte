@@ -2,6 +2,7 @@
   import Icon from "../../lib/components/Icon.svelte";
   import { useRemote } from "../context";
   import { t } from "../i18n.svelte";
+  import RemoteSettings from "./RemoteSettings.svelte";
 
   const { actions } = useRemote();
   let panel = $state<HTMLDivElement | null>(null);
@@ -19,6 +20,7 @@
       <strong class="ellipsis">{sheet.title}</strong>
       {#if sheet.subtitle}<span class="muted ellipsis">{sheet.subtitle}</span>{/if}
     </header>
+    {#if sheet.settings}<RemoteSettings />{/if}
     <ul>
       {#each sheet.items as item, i (`${item.label}-${i}`)}
         <li>
@@ -36,7 +38,7 @@
         </li>
       {/each}
     </ul>
-    <button class="cancel" onclick={() => (actions.sheet = null)}>{t("common.cancel")}</button>
+    <button class="cancel" onclick={() => (actions.sheet = null)}>{sheet.settings ? t("common.done") : t("common.cancel")}</button>
   </div>
 {/if}
 

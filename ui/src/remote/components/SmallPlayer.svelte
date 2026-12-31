@@ -1,22 +1,24 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Icon from "../../lib/components/Icon.svelte";
-  import type { QueueItem, RemoteTrack } from "../../lib/api";
+  import type { RemoteTrack } from "../../lib/api";
   import { useFrame, useRemote } from "../context";
   import { art } from "../convert";
-  import { bottom, clamp, COVER, edgePath, glowFor, playerFrame, ringPath, smooth, tug } from "../dock";
+  import { bottom, clamp, edgePath, glowFor, playerFrame, ringPath, smooth, tug } from "../dock";
   import { drags, type Drags } from "../drags";
   import { coverCeilings } from "../dynamic.svelte";
   import { bottomReturns, endsOpen, meaning, swiped, SWIPES, type Move } from "../gestures";
   import { t } from "../i18n.svelte";
   import { motion } from "../motion";
+  import { coverShape } from "../shape.svelte";
   import { GLIDE, Glide } from "../shell";
-  import { Spin } from "../spin";
+  import { skip } from "../skips";
   import { Turns } from "../turns.svelte";
 
   /// What plays, at the bottom of every page (RM2-D10 to D14): the cover, and a bar of glass that comes out of it.
-  /// Scrolled away, the cover crosses to the right and is all that stays: a small record with the progress round it.
+  /// Scrolled away, the cover crosses to the right and is all that stays, with the progress round it.
   /// Swiped, it skips; pulled up it becomes the player, and pulled down the rest comes back.
+  /// The cover itself is drawn by the player (`Record.svelte`), which it grows into; here is where a finger finds it.
   let {
     track,
     /// A finger goes for the player: it may be about to open.
@@ -25,12 +27,11 @@
     onsettle,
   }: { track: RemoteTrack; onnear: () => void; onsettle: (open: boolean, quick: boolean) => void } = $props();
 
-  const { store, api, actions } = useRemote();
+  const remote = useRemote();
+  const { store, api, actions } = remote;
   const { nav, shell } = useFrame();
 
-  /// A sleeve instead of a record comes with the PC's own cover shape (RM2-D17).
-  const square = 0;
-
+  const sleeve = $derived(coverShape.of(store.state?.coverShape) === "sleeve");
   const playing = $derived(store.state?.playing ?? false);
   const casting = $derived(store.state?.castDevice ?? null);
   const pictures = new Turns(() => art(track.cover, 320));
@@ -40,40 +41,29 @@
   let bar = $state<HTMLElement | null>(null);
   let words = $state<HTMLElement | null>(null);
   let cover = $state<HTMLElement | null>(null);
-  let face = $state<HTMLElement | null>(null);
-  let record = $state<HTMLElement | null>(null);
   let edge = $state<SVGPathElement | null>(null);
   let ring = $state<SVGSVGElement | null>(null);
   let round = $state<SVGPathElement | null>(null);
-  let hint = $state<HTMLElement | null>(null);
 
   /* ---- Drawing ---- */
 
-  /// How far a finger has rolled the record.
-  let roll = 0;
-  let nudge = 0;
   let paint: (() => void) | null = null;
-  const redraw = () => paint?.();
   /// The glass comes out of the cover the first time it is seen.
-  const out = new Glide(0, redraw);
-  const pulled = new Glide(0, () => {
-    ({ nudge, roll } = tug(pulled.at));
-    redraw();
-  });
-  /// The sign on the cover that says what a pull is about to do.
-  const said = new Glide(0, () => {
-    if (hint) hint.style.opacity = said.at.toFixed(3);
-  });
+  const out = new Glide(0, () => paint?.());
 
   $effect(() => {
-    if (!glass || !bar || !words || !cover || !face || !record || !edge || !ring || !hint) return;
-    const at = { glass, bar, words, cover, face, record, edge, ring, hint };
-    const turning = new Spin(record);
+    if (!glass || !bar || !words || !cover || !edge || !ring) return;
+    const at = { glass, bar, words, cover, edge, ring };
+    let covered = false;
     paint = () => {
       const { width, height, base } = shell.room;
       if (!width) return;
       const open = shell.player.at;
-      const b = bottom(width, { away: shell.away.at, out: out.at, square, nudge });
+      // Under the open player nothing of it is seen.
+      if (open === 1 && covered) return;
+      covered = open === 1;
+      const { nudge } = tug(shell.pulled.at);
+      const b = bottom(width, { away: shell.away.at, out: out.at, square: shell.square.at, nudge });
       // The player grows out of this box, so the box goes along with it for the first of the way.
       const from = { ...b.glass, y: base + b.glass.y };
       const frame = playerFrame(from, width, height, open);
@@ -100,35 +90,19 @@
       at.words.style.opacity = (1 - smooth(0.04, 0.3, shell.away.at)).toFixed(3);
       at.edge.setAttribute("d", edgePath(b));
 
-      const still = 1 - smooth(0, 0.3, open);
       at.cover.style.transform =
         `translate(${b.cover.x.toFixed(2)}px,${(b.cover.y + lift).toFixed(2)}px) scale(${b.scale.toFixed(4)})`;
-      at.cover.style.opacity = still.toFixed(3);
       at.cover.style.pointerEvents = open > 0.02 ? "none" : "";
-      at.face.style.borderRadius = `${((b.cover.radius / b.cover.size) * 100).toFixed(1)}%`;
-      at.cover.style.setProperty("--disc", (b.lone * (1 - square)).toFixed(3));
-      // Between square and round it turns upright; as a record it turns by itself.
-      const disc = b.lone * (1 - square);
-      if (disc < 1) turning.upright(1 - disc);
-      else turning.play(untrack(() => playing) && open === 0);
-      at.record.style.transform = roll ? `rotate(${(roll * (1 - square)).toFixed(2)}deg)` : "";
 
       at.ring.style.transform =
         `translate(${b.glass.x.toFixed(1)}px,${(b.glass.y + lift).toFixed(1)}px) scale(${(b.glass.height / 66).toFixed(4)})`;
       at.ring.style.opacity = (smooth(0.6, 1, b.lone) * (1 - smooth(0, 0.1, open))).toFixed(3);
-      at.hint.style.transform = `translate(${b.cover.x.toFixed(1)}px,${(b.cover.y + lift).toFixed(1)}px)`;
     };
     const stop = shell.watch(() => paint?.());
     return () => {
       stop();
-      turning.stop();
       paint = null;
     };
-  });
-
-  $effect(() => {
-    void playing;
-    paint?.();
   });
 
   // First sight: the cover is there, and the glass slides out of it.
@@ -207,39 +181,11 @@
 
   /* ---- Fingers ---- */
 
-  // The rows on either side, so that a swipe can show at once what it goes to.
-  $effect(() => {
-    void store.queueVersion;
-    for (const way of [1, -1] as const) {
-      const index = store.beside(way);
-      if (index === null) continue;
-      const row = store.queueItem(index);
-      if (!row) void store.ensureQueue(index, index + 1);
-      else if (row.cover) new Image().src = art(row.cover, 320);
-    }
-  });
-
-  /// Goes on or back, shown at once. Returns the row it goes to when it is known, or whether there is one.
-  function skip(way: 1 | -1): QueueItem | boolean {
-    const index = store.beside(way);
-    if (index === null) return false;
-    came = way;
-    const next = store.queueItem(index);
-    store.expect(index);
-    // Back always goes to the track before, because it shows it coming; ⏮ keeps the PC's rule (RM2-D14).
-    (way > 0 ? api.next() : api.queueJump(index)).catch((e) => {
-      store.expect(null);
-      actions.fail(e);
-    });
-    return next ?? true;
-  }
-
   /// At the end of the queue the PC decides what the key does.
   const next = () => {
-    if (!skip(1)) api.next().catch((e) => actions.fail(e));
+    if (!skip(remote, 1)) api.next().catch((e) => actions.fail(e));
   };
 
-  let sign = $state<"skip-forward-solid" | "skip-back-solid">("skip-forward-solid");
   let mode: Move | null = null;
   let lone = false;
   let opened = 0;
@@ -263,10 +209,9 @@
       } else if (mode === "bottom") {
         shell.pull(finger.dy);
       } else if (mode === "skip" && lone) {
-        pulled.set(finger.dx);
-        sign = finger.dx > 0 ? "skip-forward-solid" : "skip-back-solid";
-        said.set(clamp((Math.abs(finger.dx) - 3) / 14));
-        hint?.classList.toggle("sure", swiped(SWIPES.lone, finger.dx, 0) !== 0);
+        shell.signs = { back: finger.dx < 0, sure: swiped(SWIPES.lone, finger.dx, 0) !== 0 };
+        shell.pulled.set(finger.dx);
+        shell.sign.set(clamp((Math.abs(finger.dx) - 3) / 14));
       } else if (mode === "skip" && words) {
         words.style.transform = `translateX(${(finger.dx * 0.6).toFixed(1)}px)`;
       }
@@ -280,11 +225,12 @@
       } else if (mode === "skip") {
         const way = lifted ? swiped(lone ? SWIPES.lone : SWIPES.small, finger.dx, finger.speed("x", time)) : 0;
         if (words) words.style.transform = "";
-        const to = way ? skip(way) : false;
+        if (way) came = way;
+        const to = way ? skip(remote, way) : false;
         if (lone) {
-          pulled.to(0, 300);
+          shell.pulled.to(0, 300);
           // Through: the sign stays for a moment.
-          said.to(0, to ? 520 : 200, to ? (u) => clamp(u * 2 - 1) : (u) => u);
+          shell.sign.to(0, to ? 520 : 200, to ? (u) => clamp(u * 2 - 1) : (u) => u);
           if (typeof to === "object") actions.notify(t("mini.track", { title: to.title, artist: to.artist }));
         } else if (!to && motion(1) > 0) {
           words?.animate?.([{ transform: `translateX(${(finger.dx * 0.6).toFixed(1)}px)` }, { transform: "none" }], {
@@ -337,28 +283,12 @@
   </div>
 
   <!-- The same as the title beside it, which a keyboard and a screen reader get. -->
-  <button class="cover" bind:this={cover} tabindex="-1" aria-hidden="true" onclick={open}>
-    <span class="face" bind:this={face}>
-      <span class="record" bind:this={record}>
-        {#each [0, 1] as i (i)}
-          {#if pictures.layers[i]}
-            <img class:active={pictures.active === i} src={pictures.layers[i]} alt="" draggable="false" />
-          {/if}
-        {/each}
-        {#if !pictures.layers[pictures.active]}<Icon name="music" size={28} />{/if}
-        <span class="grooves"></span>
-      </span>
-      <span class="shine"></span>
-      <span class="hub"></span>
-      <span class="gleam"></span>
-    </span>
-  </button>
+  <button class="cover" bind:this={cover} tabindex="-1" aria-hidden="true" onclick={open}></button>
 
   <svg class="ring" bind:this={ring} viewBox="0 0 66 66" aria-hidden="true">
-    <path class="track" d={ringPath(square > 0)} />
-    <path class="done" bind:this={round} d={ringPath(square > 0)} pathLength="1" />
+    <path class="track" d={ringPath(sleeve)} />
+    <path class="done" bind:this={round} d={ringPath(sleeve)} pathLength="1" />
   </svg>
-  <div class="hint" bind:this={hint} aria-hidden="true"><Icon name={sign} size={24} /></div>
 </div>
 
 <style>
@@ -507,14 +437,12 @@
   .bar .play :global(svg *) {
     fill: currentColor;
   }
-  /* The cover stands in front: its shadow falls on the glass, its edge catches the light. */
   .cover {
     width: 76px;
     height: 76px;
     transform-origin: 0 0;
     pointer-events: auto;
     touch-action: none;
-    will-change: transform;
   }
   /* A finger's worth round the cover that stays. */
   .cover::before {
@@ -522,74 +450,6 @@
     position: absolute;
     inset: -8px;
     border-radius: 50%;
-  }
-  .face {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    border-radius: 18.4%;
-    background: var(--surface-float);
-    box-shadow:
-      0 0 0 0.5px rgb(0 0 0 / 0.45),
-      1px 0 2px rgb(0 0 0 / 0.4),
-      5px 0 12px rgb(0 0 0 / 0.46);
-  }
-  .record,
-  .grooves,
-  .shine,
-  .gleam {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-  }
-  .record {
-    display: grid;
-    place-items: center;
-    color: var(--text-muted);
-  }
-  .record img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transition: opacity 0.42s linear;
-  }
-  .record img.active {
-    opacity: 1;
-  }
-  .grooves {
-    opacity: calc(var(--disc, 0) * 0.8);
-    background: repeating-radial-gradient(circle, rgb(0 0 0 / 0.22) 0 1px, transparent 1px 4px);
-  }
-  .shine {
-    opacity: var(--disc, 0);
-    background: conic-gradient(
-      from 200deg,
-      transparent 0deg,
-      var(--vinyl-sheen) 40deg,
-      transparent 100deg 180deg,
-      var(--vinyl-sheen) 220deg,
-      transparent 280deg
-    );
-  }
-  .hub {
-    position: absolute;
-    inset: 38%;
-    border-radius: 50%;
-    opacity: var(--disc, 0);
-    background: var(--vinyl);
-    box-shadow:
-      0 0 0 3px var(--quality-tier),
-      inset 0 2px 6px rgb(0 0 0 / 0.55);
-  }
-  .gleam {
-    background: linear-gradient(135deg, rgba(255, 240, 225, 0.2), transparent 38%);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 240, 225, 0.46),
-      inset 0 0 0 1px rgba(255, 240, 225, 0.14),
-      inset 0 -1px 0 rgb(0 0 0 / 0.35);
   }
   .ring {
     width: 66px;
@@ -608,24 +468,6 @@
   .ring .done {
     stroke: var(--accent);
   }
-  .hint {
-    display: grid;
-    place-items: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    opacity: 0;
-    pointer-events: none;
-    color: #fff;
-    background: rgb(23 18 14 / 0.62);
-  }
-  .hint :global(svg) {
-    scale: 0.8;
-    transition: scale 0.14s var(--ease-enter);
-  }
-  .hint:global(.sure) :global(svg) {
-    scale: 1.08;
-  }
   @media (max-width: 339px) {
     .bar {
       gap: 7px;
@@ -636,8 +478,7 @@
     .line:global(.long) span {
       animation: none;
     }
-    .pour,
-    .record img {
+    .pour {
       transition-duration: 0.01s;
     }
   }

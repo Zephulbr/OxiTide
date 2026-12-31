@@ -114,18 +114,20 @@ async function chromium(dir, { width, height, light, still }) {
       const { data } = await line.send("Page.captureScreenshot", { format: "png" });
       await writeFile(to, Buffer.from(data, "base64"));
     },
-    /// A finger goes down at `from`, moves to `to` in `ms`, rests for `rest`, and lifts.
+    /// A finger goes down at `from`, moves to `to` in `ms`, rests for `rest`, and lifts. It does not wait for the
+    /// page on its way: a finger that a slow frame slows down is no longer quick.
     drag: async (from, to, ms, rest = 0) => {
       await finger("touchStart", from);
       const steps = Math.max(2, Math.round(ms / 16));
       const began = performance.now();
+      const moves = [];
       for (let i = 1; i <= steps; i += 1) {
         const late = began + (i * ms) / steps - performance.now();
         if (late > 0) await sleep(late);
-        await finger("touchMove", [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * i) / steps));
+        moves.push(finger("touchMove", [0, 1].map((axis) => from[axis] + ((to[axis] - from[axis]) * i) / steps)));
       }
       if (rest) await sleep(rest);
-      await finger("touchEnd");
+      await Promise.all([...moves, finger("touchEnd")]);
     },
     tap: async (at) => {
       await finger("touchStart", at);

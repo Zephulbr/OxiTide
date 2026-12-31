@@ -218,6 +218,16 @@ export class RemoteStore {
     return state.repeat === "all" && state.queueLen > 1 ? 0 : null;
   }
 
+  /// The queue row that plays after this one, by the engine's own rule (`Queue::peek_next_index`). Null when the
+  /// music ends there.
+  comesNext(): number | null {
+    const index = this.state?.currentIndex ?? null;
+    if (!this.state || index === null) return null;
+    if (this.state.repeat === "one") return index;
+    if (index + 1 < this.state.queueLen) return index + 1;
+    return this.state.repeat === "all" ? 0 : null;
+  }
+
   /// Shows row `index` as the one that plays, before the PC says so. Without a word from it in 3 s, or with
   /// `null` (it refused), the phone shows what the PC says.
   expect(index: number | null) {

@@ -2144,16 +2144,16 @@ as a cover's does).
 ## 4. Phone remote (Track 11)
 
 The phone page served by the LAN remote is a separate entry, not a fourth mode. Its second version (v2.1, spec
-`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell below is new; what is inside the
-player, and the pages, still have their first look. Reference: `ui/design/phone/reference-mockup.html`.
+`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell and the player below are new; the
+pages still have their first look. Reference: `ui/design/phone/reference-mockup.html`.
 
 - **Look:** Atmosphere tokens (`data-mode="atmosphere"`) with **Dynamic color (full)**: the PC
   analyses the current cover (`analyze_cover` over RPC, cached on the PC) and the page
   applies the same `--dyn-*` tokens as the desktop through `lib/coverPalette.ts`.
   Components still read semantic tokens only; never `--rack-*`.
 - **Room:** `remote/components/Backdrop.svelte` puts the current cover behind every page,
-  blurred (56px), slowly drifting (38s alternate; at rest while anything scrolls, off under
-  reduced motion), with an accent
+  blurred (56px), slowly drifting (38s alternate; at rest while anything scrolls or the player or the
+  tabs move, off under reduced motion), with an accent
   wash at the top and the shared scrim (`--scrim-top/--scrim-bottom`) as the legibility
   floor. Covers crossfade over `--dur-mood` after preloading. The blur is drawn once per cover on
   a 96px canvas (`remote/room.ts`), never as a filter on what moves; Safari, which has no canvas
@@ -2177,10 +2177,26 @@ player, and the pages, still have their first look. Reference: `ui/design/phone/
   player. The small player swipes sideways the same way. A swipe across a tab's own page changes the tab, and the page
   beside comes along. Each has a key that does the same.
 - **The player** grows out of the small one over the page and follows the finger (480ms open, 360ms closed), and goes
-  back the same way, by its chevron or by Back. A finger that goes down anywhere in Now Playing pulls it, but for the
-  cover (its volume, unless that is fixed) and the seek line; the queue and the lyrics scroll. Where large text needs more
-  than the screen, Now Playing scrolls too, and the player is pulled by its header. Now Playing and the queue are two sides of it, chosen in a well at its
-  top. Messages move to the top while it is open.
+  back the same way, by its chevron or by Back. In it a finger that goes down pulls it closed, wherever it started; up
+  brings the queue, sideways changes the track. Only a turn on the outer part of the cover is something else (its
+  volume), and the queue and the lyrics scroll. Messages move to the top while it is open.
+- **What is in it,** from the top: the chevron, *Play on* over the quality line, ⋯; the cover; the title (25px) and the
+  heart; the casting line; the seek line; shuffle, previous, play (72px), next, repeat; the error line; the tile *Up
+  next*, *Lyrics* and the moon. All of it is drawn ahead of time, and rises 36px as the player opens, from the bottom up.
+  The cover takes what the controls leave, so all of it fits a short phone. Where large text needs more than the screen,
+  it scrolls, and the player is pulled by its header. On a phone on its side the cover is beside the controls.
+- **The cover** (`Record.svelte`): there is one, drawn over everything else of the player. It is the small player's at
+  the bottom, grows into the big one, and parks at 52px over the queue. Its shape is the PC's (*Cover shape* of the PC's
+  mode) or the one this phone holds in *Remote settings* (the ⋯ menu).
+  - **Record:** grooves, light from two sides, a `--vinyl` label 24% wide with a `--quality-tier` ring. It turns once
+    in 12s and runs out on pause. The light is two radial gradients: Chromium needs a quarter of a second for its first
+    conic one, which was the moment the player opened.
+  - **Sleeve:** upright; on pause it steps back to 94.5%.
+  - **A new track:** the record rolls away (180ms) and the next one rolls in from the other side (360ms), with the
+    finger or by itself. A sleeve leans instead. It waits out of sight for the PC to name the track, at most 0.9s.
+- **Seek line** (`SeekLine.svelte`, `wave.ts`): flat, 3.5px, with a knob. Under a finger it lifts by 15px and ripples
+  evenly to both sides, with the time in a small plate above it; let go, it swings out (560ms). The PC hears the place
+  when the finger lifts. At the right is the time that is left. Keys: arrows 5s, Home, End.
 - **Layout:** mobile-first single column, 16px gutter (`--remote-gutter`), room for the bottom under the last row
   (`--remote-page-end`), safe-area insets respected; feeds render as horizontal shelves, track
   lists as 60px rows. Long lists load the next page as the end scrolls into view; a tapped
@@ -2191,8 +2207,6 @@ player, and the pages, still have their first look. Reference: `ui/design/phone/
   (`PageLinkGrid.svelte`), never cards, since TIDAL sends them without artwork. A tile opens its
   page under its own name (`remote/pages/TidalPage.svelte`); promotions that link out open in the
   phone's browser, and video pages are left out, as on the desktop.
-- **Now Playing fits the screen:** the artwork (or the lyrics in its place) takes what the
-  controls leave in the player, down to 160px, so all of it fits a short phone.
 - **List filter** (2026-11-18, issue #4): long lists put a pill filter box
   (`remote/components/FilterBox.svelte`: the Search box's look, not sticky, 44px) above the
   list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,
@@ -2204,20 +2218,28 @@ player, and the pages, still have their first look. Reference: `ui/design/phone/
   lead with **Play next** (`skip-forward`). Matching folds case, accents and punctuation on both
   sides (`lib/searchText.ts`, shared with the desktop's track and artist filters): "ac dc",
   "acdc" and "ac/dc" all find AC/DC, "beyonce" finds Beyoncé.
-- **Queue** (`remote/pages/Queue.svelte`, 2026-11-20): scrolls in a box of its own inside the player, and opens scrolled to the playing row (one row
+- **Queue and lyrics** come up inside the player: the cover parks small at the top with the title, play and next, and a
+  well chooses between the two. The chevron, Back and a finger down go back to the cover first. The tile *Up next* says
+  what the engine plays next, repeat included, or that the queue ends.
+- **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 40%. A tap on
+  a line plays from there. A finger that
+  scrolls stops the following, and the key *Follow the song* takes it up again.
+- **Queue** (`remote/components/QueuePanel.svelte`): scrolls in a box of its own, and opens scrolled to the playing row (one row
   of context above it), and follows it to the next track only while that row was on screen, as
   the desktop rail does; a listener who scrolled away is left there. The playing row has a
   `--surface-2` wash, a 3px accent bar on its left edge, an accent title and the `disc-3` mark
   over its cover on a `--bg` scrim (turning in 60 steps a turn while the PC plays, still when
   paused or with reduced motion). Played rows fade to 50% (cover, text, time), like the desktop
   rail's played rows.
-- **Volume:** phone hardware keys cannot reach a web page, so Now Playing has no volume bar.
-  Swiping up/down on the artwork changes the PC's volume (full cover height = 100%,
-  6px dead zone so taps never change it) with a level overlay; the artwork is a keyboard /
-  screen-reader slider (arrows step 5%). A small speaker button shows the level and mutes.
-  While the PC's volume is fixed (exclusive output or ASIO, `volumeFixed`) the swipe and
-  keys do nothing (a swipe shows `FIXED_VOLUME_HINT` once on release), the level reads
-  100%, and the speaker button becomes a disabled `lock`.
+- **Volume** (`volumeTurn.ts`, `volume.svelte.ts`): a turn of the finger round the outer part of the cover (from 30% of
+  its width out, and 24px beside it), either way and from anywhere; 62% of the cover's width along the turn is all of
+  it. A quick finger swipes instead, unless the line is there. The line runs round the cover, open at the bottom: 1.5px
+  for all of it, 3px in the accent for the level, with a knob; it thins out and goes a second after the finger. The
+  number is on the record's label; a sleeve gets a label for it. A tap on the cover brings − and + (2% each) at the
+  line's ends, and mute on the label, for 3.2s. The cover is a slider for the keyboard and a screen reader (arrows 5%).
+  The first time the player opens, the line shows itself for a moment with a tip.
+  While the PC's volume is fixed (exclusive output or ASIO, `volumeFixed`) nothing changes it: the label says `lock`
+  and 100, the line is grey without a knob, and a message says why.
 - **Touch:** every control is at least 44×44px (`--remote-touch`); presses scale to 0.92;
   row menus open a bottom sheet; queue reorder uses a drag handle (`touch-action: none`).
 - **Icons:** the shared `Icon.svelte` (Lucide only, no glyphs). Covers load straight from
@@ -2235,16 +2257,15 @@ player, and the pages, still have their first look. Reference: `ui/design/phone/
   at 50% opacity with "· Unavailable" after the artist, and Play and Add to queue leave it out.
   The heart is hidden on Local pages (the phone cannot favorite Local items yet).
 - **Motion:** page enter (8px up, 240ms), the small player's bar sliding out of its cover at first sight, the record
-  turning once in 12s and running out on pause, title fade per track, cover settles to 0.9 while
-  paused, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
-  toast slide. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
+  turning once in 12s and running out on pause, title fade per track, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
+  toast slide. What fades or rises while the player moves is a layer of its own for that long. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
   so `prefers-reduced-motion` removes them.
 - **Now-playing badge:** a TIDAL track's accent badge is its tier, with its detail beside it. A local
   file's accent badge is its format line, with no detail beside it (V2-D18).
-- **Casting (T64, T66, §2.16):** while the PC casts, Now Playing shows a device line above the seek bar
+- **Casting (T64, T66, §2.16):** while the PC casts, the player shows a device line above the seek line
   (12% accent wash, 45% accent border, `cast`, "Playing on <device>" in 600, a *Stop* pill) and the
   small player puts "Playing on <device>" in the accent in the artist's place. When the PC lists devices
-  it may cast to, Now Playing's bottom row has a `cast` button, *Play on*, casting or not: the shared
+  it may cast to, the player's header has *Play on* (`cast`) over the quality line, casting or not: the shared
   bottom sheet with a `speaker` row per device (while casting, the others: picking one moves playback
   there), "Looking…" while the PC browses, then "Available" or "Not found" (disabled, 55%). A cast's
   playback error has no *Retry*.

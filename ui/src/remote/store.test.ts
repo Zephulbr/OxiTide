@@ -107,6 +107,20 @@ describe("a skip on the phone", () => {
     expect([store.beside(1), store.beside(-1)]).toEqual([null, null]);
   });
 
+  // The engine's `Queue::peek_next_index`.
+  it("knows what plays next by the engine's rule, which is not always where a skip goes", async () => {
+    const { store } = await three();
+    const next = (currentIndex: number, repeat: RemoteState["repeat"]) => {
+      store.applyState(remoteState({ currentIndex, repeat }), false);
+      return store.comesNext();
+    };
+    expect([next(1, "off"), next(2, "off")]).toEqual([2, null]);
+    expect([next(1, "one"), next(2, "one")]).toEqual([1, 2]);
+    expect([next(1, "all"), next(2, "all")]).toEqual([2, 0]);
+    store.applyState(remoteState({ current: null, currentIndex: null }), false);
+    expect(store.comesNext()).toBeNull();
+  });
+
   it("is shown before the PC has done it, from the start of the track", async () => {
     const { store, advance } = await three({ positionMs: 90_000 });
     store.expect(2);

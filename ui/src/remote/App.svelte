@@ -130,6 +130,7 @@
 
   function movePlayer(open: boolean, quick: boolean) {
     const goal = open ? 1 : 0;
+    near = true;
     const ms = (open ? 480 : 360) * Math.max(0.35, Math.sqrt(Math.abs(goal - shell.player.at))) * (quick ? 0.62 : 1);
     shell.player.to(goal, ms, quick ? OUT : GLIDE, () => {
       if (!open) near = false;

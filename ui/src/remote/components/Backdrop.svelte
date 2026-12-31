@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useFrame } from "../context";
   import { art } from "../convert";
   import { soften, softens } from "../room";
   import { theme } from "../theme.svelte";
@@ -13,6 +14,7 @@
     /// Another one covers it: it stands still, and is not drawn.
     hidden = false,
   }: { cover: string | null; hidden?: boolean } = $props();
+  const { shell } = useFrame();
 
   let canvases = $state<[HTMLCanvasElement | null, HTMLCanvasElement | null]>([null, null]);
   const drawn: [HTMLImageElement | null, HTMLImageElement | null] = [null, null];
@@ -32,11 +34,12 @@
     },
   );
 
-  /// While something scrolls it stands still: nobody sees it drift then, and the frames are needed elsewhere.
+  /// While something scrolls, or the player or the tabs move, it stands still: nobody sees it drift then, and the
+  /// frames are needed elsewhere.
   const REST_MS = 250;
   function rests(node: HTMLElement) {
     let resting: ReturnType<typeof setTimeout> | null = null;
-    const scrolled = () => {
+    const rest = () => {
       if (resting) clearTimeout(resting);
       else node.classList.add("still");
       resting = setTimeout(() => {
@@ -45,11 +48,15 @@
       }, REST_MS);
     };
     // A box's own scrolling does not bubble.
-    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    document.addEventListener("scroll", rest, { capture: true, passive: true });
+    let moves = false;
+    const stop = shell.watch(() => moves && rest());
+    moves = true;
     return {
       destroy() {
+        stop();
         if (resting) clearTimeout(resting);
-        document.removeEventListener("scroll", scrolled, { capture: true });
+        document.removeEventListener("scroll", rest, { capture: true });
       },
     };
   }

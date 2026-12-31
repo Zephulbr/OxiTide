@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem, RemoteState } from "../lib/api";
 import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
+import QueuePanel from "./components/QueuePanel.svelte";
 import { REMOTE_KEY } from "./context";
-import Queue from "./pages/Queue.svelte";
 import { RemoteStore } from "./store.svelte";
 
 function item(id: number): QueueItem {
@@ -62,7 +62,7 @@ afterEach(cleanup);
 describe("phone queue", () => {
   it("marks the playing row and fades the played ones", async () => {
     const { context } = setup();
-    render(Queue, { context });
+    render(QueuePanel, { context });
     await screen.findByText("Song 5");
     const rows = screen.getAllByRole("listitem");
     const current = rows.find((row) => row.getAttribute("aria-current") === "true");
@@ -77,7 +77,7 @@ describe("phone queue", () => {
   it("stops the disc while the PC is paused", async () => {
     const { store, context } = setup();
     store.applyState(state({ playing: false }), false);
-    render(Queue, { context });
+    render(QueuePanel, { context });
     await screen.findByText("Song 5");
     const now = document.querySelector(".now");
     expect(now?.classList.contains("spinning")).toBe(false);

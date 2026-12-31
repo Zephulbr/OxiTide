@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PageItem, RemoteState } from "../lib/api";
 import { fromHistory, fromPageItem, fromTrack, toPageInput, toQueueItem } from "./convert";
-import { clock, nextRepeat, qualityBadges, stepVolume, volumeFromDrag } from "./nowPlaying";
+import { clock, nextRepeat, qualityBadges } from "./nowPlaying";
 import { QUEUE_PAGE, QueueCache } from "./queueCache";
 import { dropIndex, rowOnScreen, scrollTopFor, visibleRange } from "./queueDrag";
 import { hrefFor, parseHash, routeForItem, TABS, tabFor, tabIn, type RemoteRoute } from "./routes";
@@ -174,16 +174,6 @@ describe("now playing helpers", () => {
       qualityBadges({ current: { audioQuality: "high" }, stream: { sampleRate: 44100, bitDepth: 0 } } as unknown as RemoteState),
     ).toEqual({ label: "AAC", detail: "44.1 kHz" });
     expect(qualityBadges({ current: null, stream: null } as unknown as RemoteState)).toBeNull();
-  });
-
-  it("maps a swipe on the cover to a volume", () => {
-    expect(volumeFromDrag(0.5, -100, 400)).toBe(0.75);
-    expect(volumeFromDrag(0.5, 100, 400)).toBe(0.25);
-    expect(volumeFromDrag(0.9, -400, 400)).toBe(1);
-    expect(volumeFromDrag(0.1, 400, 400)).toBe(0);
-    expect(volumeFromDrag(0.5, 50, 0)).toBe(0.5);
-    expect(stepVolume(0.98, 1)).toBe(1);
-    expect(stepVolume(0.5, -1)).toBe(0.45);
   });
 
   it("cycles repeat and formats time", () => {

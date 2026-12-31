@@ -1,3 +1,4 @@
+import type { Spot } from "./dock";
 import { BOTTOM_TRAVEL, bottomAfterScroll, bottomSettles } from "./gestures";
 import { motion } from "./motion";
 
@@ -126,13 +127,28 @@ export class Shell {
 
   /// How far the player is open.
   readonly player = new Glide(0, this.repaint);
+  /// How far the queue or the lyrics are up in it.
+  readonly panel = new Glide(0, this.repaint);
   /// How far the bottom has made room.
   readonly away = new Glide(0, this.repaint);
   /// Where between the tabs the page is: 0 Home, 1 Explore, 2 Library.
   readonly tab = new Glide(0, this.repaint);
+  /// The cover is a record (0) or a sleeve (1).
+  readonly square = new Glide(0, this.repaint);
+  /// How far (px) the player's cover is off its place, sideways.
+  readonly slid = new Glide(0, this.repaint);
+  /// How far (px) a finger pulls the cover that stays, sideways.
+  readonly pulled = new Glide(0, this.repaint);
+  /// How well the sign on it shows, which says what that pull is about to do.
+  readonly sign = new Glide(0, this.repaint);
+  /// Which way it points, and whether letting go now does it.
+  signs = { back: false, sure: false };
 
   /// The screen the bottom lies on. `base` is where its lowest edge is, from the top.
   room = { width: 0, height: 0, base: 0 };
+  /// Where the player has its big cover, and the small one over the queue.
+  deck: Spot = { x: 0, y: 0, size: 0 };
+  parked: Spot = { x: 0, y: 0, size: 0 };
   /// Nothing plays, so there is no cover that could stay: the tabs stay instead.
   empty = true;
   /// A text box has the keyboard.
@@ -155,6 +171,18 @@ export class Shell {
   resize(room: { width: number; height: number; base: number }) {
     this.room = room;
     this.repaint();
+  }
+
+  /// The player has measured where its covers go.
+  place(deck: Spot, parked: Spot) {
+    this.deck = deck;
+    this.parked = parked;
+    this.repaint();
+  }
+
+  /// The player or the queue in it is on its way, or a record is turning into a sleeve.
+  get between(): boolean {
+    return [this.player.at, this.panel.at, this.square.at].some((at) => at > 0 && at < 1);
   }
 
   /// Only the cover is left at the bottom.

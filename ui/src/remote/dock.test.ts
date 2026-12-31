@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bottom, edgePath, EDGE, glowFor, LONE, playerFrame, RIM, ringPath, tug } from "./dock";
+import { bottom, coverAt, edgePath, EDGE, glowFor, LONE, playerFrame, RIM, ringPath, tug, type CoverMoves } from "./dock";
 
 /// The measures of the spec's §5, at the widths the page is checked at.
 const WIDTHS = [320, 360, 385, 412];
@@ -83,6 +83,39 @@ describe("the player's frame", () => {
       for (const side of ["top", "right", "bottom", "left"] as const) expect(next[side]).toBeLessThanOrEqual(last[side]);
       last = next;
     }
+  });
+});
+
+describe("the one cover", () => {
+  const small = { x: 49, y: 608, size: 76 };
+  const deck = { x: 192, y: 260, size: 324 };
+  const parked = { x: 42, y: 90, size: 52 };
+  const cover = (moves: Partial<CoverMoves>) =>
+    coverAt(small, 18, deck, parked, { open: 0, up: 0, square: 0, lone: 0, ...moves });
+
+  it("is the small player's, then the player's, then small over the queue", () => {
+    expect(cover({})).toEqual({ ...small, corners: 18, disc: 0 });
+    expect(cover({ open: 1 })).toEqual({ ...deck, corners: 50, disc: 1 });
+    expect(cover({ open: 1, up: 1 })).toEqual({ ...parked, corners: 50, disc: 1 });
+  });
+
+  it("is round at the end of the page too, but a sleeve nowhere", () => {
+    expect(cover({ lone: 1 }).disc).toBe(1);
+    expect(cover({ lone: 1, square: 1 }).disc).toBe(0);
+    const sleeve = cover({ open: 1, square: 1 });
+    expect(sleeve.disc).toBe(0);
+    expect(sleeve.corners).toBeCloseTo(1.3, 5);
+  });
+
+  it("steps back while a sleeve is paused, not a record", () => {
+    expect(cover({ open: 1, square: 1, back: 1 }).size).toBeCloseTo(324 * 0.945, 5);
+    expect(cover({ open: 1, back: 1 }).size).toBe(324);
+    expect(cover({ open: 1, up: 1, square: 1, back: 1 }).size).toBe(52);
+  });
+
+  it("goes with a swipe only in the player", () => {
+    expect(cover({ slid: 80 }).x).toBe(small.x);
+    expect(cover({ open: 1, slid: 80 }).x).toBe(deck.x + 80);
   });
 });
 

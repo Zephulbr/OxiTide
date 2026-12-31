@@ -176,7 +176,8 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
   let index = empty ? null : 3;
   let playing = !empty;
   let volume = 0.62;
-  let coverShape = sleeve ? "sleeve" : "disc";
+  /// What it says of itself, whatever it does.
+  const said = { coverShape: sleeve ? "sleeve" : "disc", volumeFixed: fixed };
   let shuffle = false;
   let repeat = "off";
   let at = { ms: 63_000, since: Date.now() };
@@ -203,8 +204,7 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       currentIndex: index,
       positionMs: position(),
       durationMs: (current?.duration_secs ?? 0) * 1000,
-      volume: fixed ? 1 : volume,
-      volumeFixed: fixed,
+      volume: said.volumeFixed ? 1 : volume,
       shuffle,
       repeat,
       queueLen: queue.length,
@@ -214,7 +214,7 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       dspStages: [],
       castDevice: null,
       castAvailable: false,
-      coverShape,
+      ...said,
     };
   };
   const send = (name, data) => {
@@ -466,11 +466,13 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
     server,
     calls,
     state,
-    /// Someone at the PC picks the other cover shape.
-    shape: (to) => {
-      coverShape = to;
+    /// Something changes at the PC: any of its state's fields (`{ coverShape: "sleeve" }`, `{ castDevice: "Den" }`).
+    say: (fields) => {
+      Object.assign(said, fields);
       tell();
     },
+    /// Its playback stops with an error.
+    fail: (code, message) => send("error", { code, message }),
     listen: (port = 0, host = "127.0.0.1") =>
       new Promise((resolve, reject) => {
         server.once("error", reject);

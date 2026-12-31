@@ -1,26 +1,41 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import Icon from "../../lib/components/Icon.svelte";
   import type { LyricsDto, RemoteTrack } from "../../lib/api";
   import { activeLine } from "../../lib/lyrics";
   import { useRemote } from "../context";
   import { t } from "../i18n.svelte";
+  import { motion } from "../motion";
 
-  let { track, positionMs }: { track: RemoteTrack; positionMs: number } = $props();
-  const { api } = useRemote();
+  /// The lyrics in the player (RM2-D30). Timed ones follow the song, and a tap on a line goes there. A finger that
+  /// scrolls them stops the following, and a key takes it up again.
+  let { track }: { track: RemoteTrack } = $props();
+  const { api, store, actions } = useRemote();
+
+  /// How often the line is looked for: a line is on its way for some seconds, but it has to come on time.
+  const LOOK_MS = 200;
+  /// Where the line is, from the top of the box.
+  const PLACE = 0.34;
 
   let lyrics = $state<LyricsDto | null>(null);
   let status = $state<"loading" | "none" | "ready" | "error">("loading");
+  let box = $state<HTMLElement | null>(null);
   let list = $state<HTMLOListElement | null>(null);
+  let active = $state(-1);
+  let follows = $state(true);
 
   /// Every state event (pause, volume) brings a new `track` object for the
   /// same song; only a new id refetches.
   const trackId = $derived(track.trackId);
+  const playing = $derived(store.state?.playing ?? false);
 
   $effect(() => {
     const id = trackId;
     const { title, artist, album, durationSecs } = untrack(() => track);
     status = "loading";
     lyrics = null;
+    active = -1;
+    follows = true;
     api
       .getLyrics(id, title, artist, album, durationSecs)
       .then((found) => {
@@ -33,65 +48,154 @@
       });
   });
 
-  const active = $derived(lyrics?.synced ? activeLine(lyrics.lines, positionMs) : -1);
-
   $effect(() => {
-    if (active < 0 || !list) return;
-    list.children[active]?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const timed = lyrics?.synced ? lyrics.lines : null;
+    void store.state?.positionMs;
+    if (!timed) return;
+    const look = () => (active = activeLine(timed, store.positionAt()));
+    untrack(look);
+    if (!playing) return;
+    const tick = setInterval(look, LOOK_MS);
+    return () => clearInterval(tick);
   });
+
+  let first = true;
+  $effect(() => {
+    const line = list?.children[Math.max(0, active)];
+    if (!follows || !box || !(line instanceof HTMLElement) || !lyrics?.synced) return;
+    const behavior = first || motion(1) === 0 ? "auto" : "smooth";
+    first = false;
+    box.scrollTo?.({ top: line.offsetTop - box.clientHeight * PLACE, behavior });
+  });
+
+  function go(ms: number | null) {
+    if (ms === null) return;
+    store.noteSeek(ms);
+    follows = true;
+    void api.seek(ms).catch((e) => actions.fail(e));
+  }
+
+  const own = () => {
+    if (lyrics?.synced) follows = false;
+  };
+  const SCROLLS = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"];
 </script>
 
-<div class="lyrics" aria-live="off">
-  {#if status === "loading"}
-    <p class="muted">{t("lyrics.loading")}</p>
-  {:else if status === "none"}
-    <p class="muted">{t("lyrics.none")}</p>
-  {:else if status === "error"}
-    <p class="muted">{t("lyrics.unavailable")}</p>
-  {:else if lyrics}
-    <ol bind:this={list} dir={lyrics.rtl ? "rtl" : "auto"} class:synced={lyrics.synced}>
-      {#each lyrics.lines as line, i (i)}
-        <li class:active={i === active} class:past={lyrics.synced && active >= 0 && i < active}>
-          {line.text}
-        </li>
-      {/each}
-    </ol>
+<div class="lyrics">
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div
+    class="scroller"
+    bind:this={box}
+    role="group"
+    aria-label={t("np.lyrics")}
+    ontouchmove={own}
+    onwheel={own}
+    onkeydown={(event) => SCROLLS.includes(event.key) && own()}
+  >
+    {#if status === "loading"}
+      <p class="muted">{t("lyrics.loading")}</p>
+    {:else if status === "none"}
+      <p class="muted">{t("lyrics.none")}</p>
+    {:else if status === "error"}
+      <p class="muted">{t("lyrics.unavailable")}</p>
+    {:else if lyrics}
+      <ol bind:this={list} dir={lyrics.rtl ? "rtl" : "auto"} class:synced={lyrics.synced}>
+        {#each lyrics.lines as line, i (i)}
+          <li aria-current={i === active ? "true" : undefined}>
+            {#if lyrics.synced && line.time_ms !== null && line.text.trim()}
+              <button onclick={() => go(line.time_ms)}>{line.text}</button>
+            {:else}
+              {line.text}
+            {/if}
+          </li>
+        {/each}
+      </ol>
+    {/if}
+  </div>
+  {#if !follows}
+    <button class="key follow" onclick={() => (follows = true)}>
+      <Icon name="audio-lines" size={18} />
+      {t("lyrics.follow")}
+    </button>
   {/if}
 </div>
 
 <style>
   .lyrics {
-    width: 100cqw;
-    height: 100cqh;
+    position: relative;
+    height: 100%;
+  }
+  .scroller {
+    position: relative;
+    height: 100%;
     overflow-y: auto;
-    padding: 8px 4px;
-    mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
-    -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    scrollbar-width: none;
+    padding: 10px 24px 0;
+    mask-image: linear-gradient(transparent, #000 7%, #000 86%, transparent);
+    -webkit-mask-image: linear-gradient(transparent, #000 7%, #000 86%, transparent);
+  }
+  .scroller::-webkit-scrollbar {
+    display: none;
   }
   ol {
     list-style: none;
     margin: 0;
-    padding: 20% 0;
+    padding: 12px 0 24px;
+  }
+  /* The last line can come up to where the sung one stands. */
+  ol.synced {
+    padding-bottom: 60vh;
   }
   li {
     min-height: 1.3em;
     padding: 6px 0;
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.35;
   }
   .synced li {
-    color: var(--text-muted);
-    transition: color var(--dur-state) var(--ease-enter);
+    padding: 0;
+    font-size: 23px;
+    font-weight: 750;
+    line-height: 1.28;
+    letter-spacing: -0.015em;
+    opacity: 0.4;
+    transition: opacity 0.24s;
   }
-  .synced li.past {
-    opacity: 0.6;
+  .synced li[aria-current] {
+    opacity: 1;
   }
-  .synced li.active {
-    color: var(--text);
+  li button {
+    display: block;
+    width: 100%;
+    padding: 9px 0;
+    text-align: start;
+    font-size: inherit;
+    letter-spacing: inherit;
   }
   p {
     padding-top: 30%;
     text-align: center;
+  }
+  .follow {
+    position: absolute;
+    left: 50%;
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--remote-touch);
+    padding: 0 18px;
+    border-radius: 999px;
+    translate: -50% 0;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 650;
+    background: linear-gradient(var(--surface-key), var(--surface-key)), var(--remote-glass-solid);
+  }
+  .follow :global(svg) {
+    color: var(--accent);
   }
 </style>

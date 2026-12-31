@@ -100,10 +100,10 @@ From sources, not tried on the owner's phone:
 
 | # | Decision |
 |---|---|
-| RM2-D16 | **It slides up over the page** and follows the finger, up from the small player and down again. The small cover grows into the big one. A finger down from anywhere closes it, but for the cover, where it is the volume, and what scrolls (owner, after the first try). A chevron and Back close it too. |
+| RM2-D16 | **It slides up over the page** and follows the finger, up from the small player and down again. The small cover grows into the big one. A finger down from anywhere closes it, the cover and the seek line included; only a turn on the cover's outer part is the volume, and the queue and the lyrics scroll (owner, after the first try). A chevron and Back close it too, the queue or the lyrics first when they are up. |
 | RM2-D17 | **The cover is the PC's:** a record that turns, or the sleeve. The PC tells the phone its current mode's *Cover shape*. *Remote settings* in the player's ⋯ menu can hold it: Same as the PC, Disc, Sleeve. That choice stays on the phone. |
-| RM2-D18 | **Volume is a turn on the cover.** Turning a finger round the outer part of it changes the level; 62 % of the cover's width is all of it. A thin line shows the level only then. A tap shows −, + and mute. At a fixed volume it says so and does nothing. |
-| RM2-D19 | **A swipe on the big cover** changes the track: right = next, left = previous (RM2-D14). The record leaves and the next one follows from the other side. |
+| RM2-D18 | **Volume is a turn on the cover.** Turning a finger round the outer part of it changes the level; 62 % of the cover's width is all of it. A thin line shows the level only then, and the number is on the record's label. A quick finger there is a swipe, not a turn. A tap shows − and + (2 % each) and mute; arrow keys step 5 %. The first time, the line shows itself with a tip. At a fixed volume it says so and does nothing. |
+| RM2-D19 | **A swipe on the big cover** changes the track: right = next, left = previous (RM2-D14). The record leaves and the next one follows from the other side. ⏭ and a track that ends by itself look the same. |
 | RM2-D20 | **The seek line is flat** and becomes a wave under the finger, with the time above it. The PC hears the new position when the finger lifts. |
 | RM2-D21 | **The queue and the lyrics open inside the player.** The cover parks small at the top, with its controls, and the list takes the rest. A tile under the main controls shows what is next and opens the queue. |
 | RM2-D22 | **Nothing the page does today is lost:** heart, shuffle, repeat, quality, bit-perfect and DSP badges, the casting line and *Stop*, the error line and *Retry*, dragging and jumping in the queue, Autoplay's label. |
@@ -213,6 +213,8 @@ browser.
 | *Undo* after everything | After a removal, and *Play next* of one song | Same |
 | No *Fade out now* | In the sleep sheet | The moon does it today |
 | Library's local Tracks are the hearted ones | All of them, with a *Hearted* chip | Local music is mostly not hearted |
+| ⏮ and ⏭ show the skip and end at the queue's end | They ask the PC, which knows better there | RM2-D14, Autoplay |
+| The queue starts at the next song | It keeps its played rows, faded | As today; a swipe back shows where it goes |
 | Dark | Dark and light | F9 |
 | English, written in it | `t()`, in every language | |
 

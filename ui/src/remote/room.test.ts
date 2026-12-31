@@ -2,7 +2,9 @@
 import { cleanup, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Backdrop from "./components/Backdrop.svelte";
+import { FRAME_KEY } from "./context";
 import { soften } from "./room";
+import { Shell } from "./shell";
 
 function drawn(width: number, height: number) {
   const pen = { filter: "none", drawImage: vi.fn() };
@@ -38,9 +40,25 @@ describe("the room", () => {
     vi.useRealTimers();
   });
 
+  function room() {
+    const shell = new Shell();
+    const { container } = render(Backdrop, { props: { cover: null }, context: new Map([[FRAME_KEY, { shell }]]) });
+    return { shell, still: () => container.querySelector(".backdrop")!.classList.contains("still") };
+  }
+
+  it("stands still while the player or the tabs move", () => {
+    const { shell, still } = room();
+    expect(still()).toBe(false);
+    shell.player.set(0.4);
+    expect(still()).toBe(true);
+    vi.advanceTimersByTime(300);
+    expect(still()).toBe(false);
+    shell.tab.set(0.5);
+    expect(still()).toBe(true);
+  });
+
   it("stands still while anything scrolls, and drifts on after", () => {
-    const { container } = render(Backdrop, { cover: null });
-    const still = () => container.querySelector(".backdrop")!.classList.contains("still");
+    const { still } = room();
     const list = document.body.appendChild(document.createElement("div"));
     expect(still()).toBe(false);
     list.dispatchEvent(new Event("scroll"));
