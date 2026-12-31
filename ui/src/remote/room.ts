@@ -10,15 +10,16 @@ const BLUR = 1 / 16;
 export const softens =
   typeof CanvasRenderingContext2D !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
 
-/// Draws `picture` on `canvas`, soft and `saturate` times as colourful. One that did not load leaves it empty.
+/// Draws `picture` on `canvas`, soft, `saturate` times as colourful and `light` times as bright. One that did not load
+/// leaves it empty.
 /// The picture may come from TIDAL's server: the canvas can then be shown but not read, and nothing reads it.
-export function soften(canvas: HTMLCanvasElement, picture: HTMLImageElement, saturate: number) {
+export function soften(canvas: HTMLCanvasElement, picture: HTMLImageElement, saturate: number, light: number) {
   canvas.width = SIDE;
   canvas.height = SIDE;
   const pen = canvas.getContext("2d");
   const { naturalWidth: width, naturalHeight: height } = picture;
   if (!pen || !width || !height) return;
   const scale = SIDE / Math.min(width, height);
-  pen.filter = `blur(${SIDE * BLUR}px) saturate(${saturate})`;
+  pen.filter = `blur(${SIDE * BLUR}px) saturate(${saturate}) brightness(${light})`;
   pen.drawImage(picture, (SIDE - width * scale) / 2, (SIDE - height * scale) / 2, width * scale, height * scale);
 }

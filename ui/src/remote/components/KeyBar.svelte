@@ -252,7 +252,7 @@
     pointer-events: auto;
   }
   .bar {
-    --fill: color-mix(in srgb, var(--accent) 6%, var(--remote-glass-thin));
+    --fill: var(--remote-glass-bar);
     --spot: 50%;
     display: flex;
     align-items: center;

@@ -40,8 +40,8 @@
     z-index: -1;
     /* Dense as far down as the title goes: a song's title under it must not be read through it. */
     background: linear-gradient(
-      color-mix(in srgb, var(--bg) 97%, transparent) 50%,
-      color-mix(in srgb, var(--bg) 62%, transparent) 72%,
+      color-mix(in srgb, var(--remote-shade) 97%, transparent) 50%,
+      color-mix(in srgb, var(--remote-shade) 62%, transparent) 72%,
       transparent
     );
     opacity: 0;

@@ -183,10 +183,10 @@
     width: 100%;
     height: 100%;
     border-radius: 12px;
-    background: var(--surface-2) center / cover;
+    background: var(--lit-fill) center / cover;
     box-shadow:
-      0 1px 3px rgb(var(--drop-ink) / 0.4),
-      0 16px 34px rgb(var(--drop-ink) / 0.42);
+      0 1px 3px rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth))),
+      0 16px 34px rgb(var(--drop-ink) / calc(0.42 * var(--drop-depth)));
   }
   .sleeve :global(.art) {
     display: grid;
@@ -208,7 +208,7 @@
   .out .record {
     opacity: 1;
     transform: translateX(32%);
-    box-shadow: 0 10px 24px rgb(var(--drop-ink) / 0.42);
+    box-shadow: 0 10px 24px rgb(var(--drop-ink) / calc(0.42 * var(--drop-depth)));
     transition:
       transform 0.6s cubic-bezier(0.4, 0, 0.1, 1),
       opacity 0.1s linear;

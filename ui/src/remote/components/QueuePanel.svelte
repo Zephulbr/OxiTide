@@ -193,7 +193,7 @@
     z-index: 2;
     border-radius: var(--radius-control);
     background: var(--surface-3);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 8px 24px rgb(var(--drop-ink) / calc(0.3 * var(--drop-depth)));
   }
   .handle {
     display: grid;
@@ -226,7 +226,7 @@
      near-grey on a black-and-white cover, so colour alone is not enough). */
   .row.current {
     border-radius: var(--radius-control);
-    background: var(--surface-2);
+    background: var(--remote-now);
   }
   .row.current::before {
     content: "";
@@ -245,7 +245,7 @@
   .played .cover,
   .played .text,
   .played .time {
-    opacity: 0.5;
+    opacity: var(--remote-past);
   }
   .cover {
     position: relative;

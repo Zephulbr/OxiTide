@@ -125,6 +125,6 @@
     right: 0;
     bottom: calc(-1 * env(safe-area-inset-bottom));
     height: 94px;
-    background: linear-gradient(0deg, color-mix(in srgb, var(--bg) 72%, transparent), transparent);
+    background: linear-gradient(0deg, color-mix(in srgb, var(--remote-shade) 72%, transparent), transparent);
   }
 </style>

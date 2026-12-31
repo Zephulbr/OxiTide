@@ -208,10 +208,3 @@ export function tug(dx: number): { nudge: number; roll: number } {
   const pull = Math.sign(dx) * (1 - Math.exp(-Math.abs(dx) / 34));
   return { nudge: pull * (pull > 0 ? 14 : 26), roll: pull * 53 };
 }
-
-/// How bright a cover's glow in the glass may be, for the luminance of its brightest part (`ceiling_l`), so that
-/// the title on it stays readable: a white sleeve is held down most.
-export function glowFor(ceiling: number | undefined): number {
-  if (ceiling === undefined) return 0.6;
-  return Math.min(1, (0.108 / Math.max(0.02, ceiling)) ** 0.4545);
-}

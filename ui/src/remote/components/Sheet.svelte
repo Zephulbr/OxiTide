@@ -98,7 +98,7 @@
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: color-mix(in srgb, var(--bg) 60%, transparent);
+    background: var(--remote-dim);
   }
   .sheet {
     position: fixed;

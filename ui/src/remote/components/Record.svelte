@@ -317,15 +317,15 @@
   /* Small, its shadow falls on the glass beside it. */
   .low {
     box-shadow:
-      0 0 0 calc(var(--s) * 0.0066) rgb(0 0 0 / 0.45),
-      calc(var(--s) * 0.013) 0 calc(var(--s) * 0.026) rgb(0 0 0 / 0.4),
-      calc(var(--s) * 0.066) 0 calc(var(--s) * 0.158) rgb(0 0 0 / 0.46);
+      0 0 0 calc(var(--s) * 0.0066) rgb(var(--drop-ink) / calc(0.45 * var(--drop-depth))),
+      calc(var(--s) * 0.013) 0 calc(var(--s) * 0.026) rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth))),
+      calc(var(--s) * 0.066) 0 calc(var(--s) * 0.158) rgb(var(--drop-ink) / calc(0.46 * var(--drop-depth)));
   }
   .deep {
     opacity: 0;
     box-shadow:
-      0 calc(var(--s) * 0.08) calc(var(--s) * 0.154) rgb(0 0 0 / 0.5),
-      0 calc(var(--s) * 0.01) calc(var(--s) * 0.025) rgb(0 0 0 / 0.35);
+      0 calc(var(--s) * 0.08) calc(var(--s) * 0.154) rgb(var(--drop-ink) / calc(0.5 * var(--drop-depth))),
+      0 calc(var(--s) * 0.01) calc(var(--s) * 0.025) rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
   }
   /* A layer of its own even when it stands still: its pictures are stacked, and the label lies over them. */
   .record {

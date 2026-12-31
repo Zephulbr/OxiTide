@@ -109,8 +109,8 @@
     margin-bottom: 6px;
     border-radius: 12px;
     box-shadow:
-      0 1px 3px rgb(var(--drop-ink) / 0.35),
-      0 8px 18px rgb(var(--drop-ink) / 0.3);
+      0 1px 3px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth))),
+      0 8px 18px rgb(var(--drop-ink) / calc(0.3 * var(--drop-depth)));
   }
   .tile :global(.art.round) {
     border-radius: 50%;

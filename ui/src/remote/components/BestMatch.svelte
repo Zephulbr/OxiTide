@@ -78,7 +78,7 @@
     gap: 14px;
     padding: 12px;
     border-radius: 16px;
-    background: var(--surface-2);
+    background: var(--lit-fill);
   }
   .what {
     flex: 1;
@@ -90,7 +90,7 @@
   }
   .what :global(.art) {
     border-radius: 12px;
-    box-shadow: 0 6px 16px rgb(var(--drop-ink) / 0.35);
+    box-shadow: 0 6px 16px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
   }
   .what :global(.art.round) {
     border-radius: 50%;

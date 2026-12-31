@@ -9,15 +9,15 @@ import { Shell } from "./shell";
 function drawn(width: number, height: number) {
   const pen = { filter: "none", drawImage: vi.fn() };
   const canvas = { width: 0, height: 0, getContext: () => pen } as unknown as HTMLCanvasElement;
-  soften(canvas, { naturalWidth: width, naturalHeight: height } as HTMLImageElement, 1.2);
+  soften(canvas, { naturalWidth: width, naturalHeight: height } as HTMLImageElement, 1.2, 0.5);
   return { pen, canvas, at: pen.drawImage.mock.calls[0]?.slice(1) };
 }
 
 describe("the room's picture", () => {
-  it("is drawn small, soft and more colourful", () => {
+  it("is drawn small, soft, more colourful and as bright as it may be", () => {
     const { pen, canvas, at } = drawn(320, 320);
     expect([canvas.width, canvas.height]).toEqual([96, 96]);
-    expect(pen.filter).toBe("blur(6px) saturate(1.2)");
+    expect(pen.filter).toBe("blur(6px) saturate(1.2) brightness(0.5)");
     expect(at).toEqual([0, 0, 96, 96]);
   });
 

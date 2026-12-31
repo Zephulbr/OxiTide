@@ -1,6 +1,7 @@
 /* Phone remote base (Track 11; second version: RM2, spec
    2026-12-31-oxitide-phone-remote-2-design.md). Atmosphere look with the
-   default accent; semantic tokens only (never --dyn-* or Rack tokens). */
+   default accent; semantic tokens only (never Rack tokens, and --dyn-* only to
+   make one of the tokens here). */
 
 :root {
   --remote-gutter: 16px;
@@ -17,13 +18,25 @@
   --remote-glass: color-mix(in srgb, var(--accent) 7%, var(--glass-fill));
   /* A little clearer: the tabs carry icons only. */
   --remote-glass-thin: color-mix(in srgb, var(--accent) 6%, rgba(23, 18, 14, 0.36));
+  /* The search and a page's keys: a word or two on them. */
+  --remote-glass-bar: color-mix(in srgb, var(--accent) 9%, rgba(23, 18, 14, 0.46));
   /* Without blur nothing may show through. */
   --remote-glass-solid: color-mix(in srgb, var(--accent) 9%, var(--bg));
   /* The light on it, from above. */
   --remote-spark: rgba(255, 240, 225, 0.13);
   --remote-sheen: rgba(255, 240, 225, 0.09);
-  /* How much of a cover's colours glows in the glass beside it. */
-  --remote-pour: 0.86;
+  /* How colourful a cover's glow in the glass beside it is. How strong it is depends on the cover (`glowFor`). */
+  --remote-pour-saturate: 1.35;
+  /* The accent at the top of the room. It brings its hue, not its brightness: small text stands on it. */
+  --remote-wash: color-mix(in srgb, color-mix(in srgb, var(--accent) 50%, black) 24%, transparent);
+  /* What the page fades into under its title at the top and behind the tabs. */
+  --remote-shade: var(--bg);
+  /* What an open sheet puts over the page. */
+  --remote-dim: color-mix(in srgb, var(--bg) 60%, transparent);
+  /* The queue's playing row, the songs before it, and the lyrics' lines beside the sung one. */
+  --remote-now: var(--surface-2);
+  --remote-past: 0.58;
+  --remote-unsung: 0.43;
   --remote-key-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 54%, rgb(0 0 0 / 0.1));
   --remote-key-lift:
     inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 1px 1px rgb(0 0 0 / 0.36), 0 2px 6px rgb(0 0 0 / 0.3);
@@ -31,13 +44,45 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Readable, not finished: the light look is tuned on the phone (RM2-D33). */
+/* The whole phone page lies on the cover's colours, without the desktop's panels: its small grey text is a shade
+   lighter for that. */
+:root:not([data-theme="light"]) {
+  --text-muted: #c4bbb0;
+  --text-soft: color-mix(in srgb, var(--text) 76%, transparent);
+}
+
+/* The light look (RM2-D33): the same glass over a light page. The frost lifts what is behind it, so that a black
+   sleeve can't darken the glass under its ink; the fill is as thin as in the dark, or it would be paper. Ink greys a
+   coloured page, so what the page fades into, and the playing row, take the accent. */
 [data-theme="light"] {
-  --remote-frost: blur(18px) saturate(1.7) contrast(0.6) brightness(1.24);
-  --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, rgba(250, 246, 240, 0.66));
-  --remote-spark: rgba(255, 255, 255, 0.8);
+  --remote-frost: blur(18px) saturate(2.2) contrast(0.56) brightness(1.28);
+  --remote-glass: color-mix(in srgb, var(--accent) 6%, rgba(252, 249, 244, 0.54));
+  --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, rgba(252, 249, 244, 0.42));
+  --remote-glass-bar: color-mix(in srgb, var(--accent) 8%, rgba(252, 249, 244, 0.48));
+  --remote-glass-solid: color-mix(in srgb, var(--accent) 5%, rgb(252, 249, 244));
+  --remote-spark: rgba(255, 255, 255, 0.85);
   --remote-sheen: rgba(255, 255, 255, 0.5);
-  --remote-pour: 0.3;
+  --remote-pour-saturate: 1.6;
+  --remote-key-lift:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 1px 1px rgb(42 33 26 / 0.26), 0 2px 6px rgb(42 33 26 / 0.22);
+  --remote-wash: color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, white) 34%, transparent);
+  --remote-shade: color-mix(in srgb, var(--accent) 15%, var(--bg));
+  --remote-dim: rgb(42 33 26 / 0.3);
+  --remote-now: color-mix(in srgb, var(--accent) 12%, transparent);
+  --remote-past: 0.7;
+  --remote-unsung: 0.55;
+}
+
+/* What the room really looks like at the top: the cover's mean colour as its picture is drawn there, under the scrim,
+   with the accent's wash. Any other colour is seen as a slab across a light page. */
+@supports (color: oklch(from red l c h)) {
+  [data-theme="light"] {
+    --remote-shade: color-mix(
+      in srgb,
+      color-mix(in srgb, var(--accent) 45%, white) 18%,
+      color-mix(in srgb, oklch(from var(--dyn-backdrop) l calc(c * 1.7) h) 15%, var(--bg))
+    );
+  }
 }
 
 * {

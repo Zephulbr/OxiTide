@@ -212,7 +212,7 @@
     visibility: hidden;
   }
   .bar {
-    --fill: color-mix(in srgb, var(--accent) 6%, var(--remote-glass-thin));
+    --fill: var(--remote-glass-bar);
     --spot: 70%;
     display: flex;
     align-items: center;

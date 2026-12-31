@@ -237,7 +237,7 @@
   circle {
     r: 6.5px;
     fill: var(--accent);
-    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+    filter: drop-shadow(0 1px 2px rgb(var(--drop-ink) / calc(0.5 * var(--drop-depth))));
     transition: r 0.12s var(--ease-enter);
   }
   .held circle {
@@ -260,7 +260,7 @@
     padding: 3px 9px;
     border-radius: 9px;
     background: var(--remote-glass-solid);
-    box-shadow: var(--shadow-raised), 0 6px 18px rgb(0 0 0 / 0.35);
+    box-shadow: var(--shadow-raised), 0 6px 18px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
     font-size: 13px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;

@@ -4,7 +4,6 @@ import {
   coverAt,
   edgePath,
   EDGE,
-  glowFor,
   keysAt,
   LONE,
   playerFrame,
@@ -188,11 +187,5 @@ describe("small things", () => {
     expect(tug(400).nudge).toBeCloseTo(14, 1);
     expect(tug(-400).nudge).toBeCloseTo(-26, 1);
     expect(tug(30).roll).toBeGreaterThan(20);
-  });
-
-  it("holds a white sleeve's glow down and leaves a dark one alone", () => {
-    expect(glowFor(1)).toBeCloseTo(0.36, 2);
-    expect(glowFor(0.05)).toBe(1);
-    expect(glowFor(undefined)).toBe(0.6);
   });
 });

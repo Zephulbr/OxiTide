@@ -1,8 +1,11 @@
 <script lang="ts">
+  import type { ArtRef } from "../../lib/refs";
   import { useFrame } from "../context";
   import { art } from "../convert";
+  import { coverTones } from "../dynamic.svelte";
   import { soften, softens } from "../room";
   import { theme } from "../theme.svelte";
+  import { lightFor } from "../tones";
   import { Turns } from "../turns.svelte";
 
   /// The Atmosphere room behind every page: the current cover, heavily
@@ -13,23 +16,26 @@
     cover,
     /// Another one covers it: it stands still, and is not drawn.
     hidden = false,
-  }: { cover: string | null; hidden?: boolean } = $props();
+  }: { cover: ArtRef | null; hidden?: boolean } = $props();
   const { shell } = useFrame();
 
   let canvases = $state<[HTMLCanvasElement | null, HTMLCanvasElement | null]>([null, null]);
-  const drawn: [HTMLImageElement | null, HTMLImageElement | null] = [null, null];
+  type Drawn = { picture: HTMLImageElement; cover: ArtRef | null };
+  const drawn: [Drawn | null, Drawn | null] = [null, null];
+  /// Text stands on it: a pale cover is held down in the dark, once the PC has said how pale it is.
+  const lit = (of: ArtRef | null) => lightFor(of ? coverTones.get(of) : undefined, theme.current);
 
   function draw(layer: 0 | 1) {
-    const [canvas, picture] = [canvases[layer], drawn[layer]];
-    if (!canvas || !picture) return;
+    const [canvas, now] = [canvases[layer], drawn[layer]];
+    if (!canvas || !now) return;
     const saturate = Number(getComputedStyle(canvas).getPropertyValue("--backdrop-saturate")) || 1;
-    soften(canvas, picture, saturate + 0.05);
+    soften(canvas, now.picture, saturate + 0.05, lit(now.cover));
   }
 
   const pictures = new Turns(
     () => art(cover, 320),
     (picture, layer) => {
-      drawn[layer] = picture;
+      drawn[layer] = { picture, cover };
       if (softens) draw(layer);
     },
   );
@@ -63,13 +69,13 @@
 
   // A light room is more colourful.
   $effect(() => {
-    void theme.current;
+    void [theme.current, lit(cover)];
     draw(0);
     draw(1);
   });
 </script>
 
-<div class="backdrop" class:hidden aria-hidden="true" use:rests>
+<div class="backdrop" class:hidden aria-hidden="true" style:--light={lit(cover)} use:rests>
   {#each [0, 1] as i (i)}
     {#if softens}
       <canvas class="cover" class:active={pictures.active === i && pictures.layers[i] !== ""} bind:this={canvases[i]}></canvas>
@@ -108,7 +114,7 @@
     animation: drift 38s var(--ease-in-out) infinite alternate;
   }
   img {
-    filter: blur(56px) saturate(calc(var(--backdrop-saturate) + 0.05));
+    filter: blur(56px) saturate(calc(var(--backdrop-saturate) + 0.05)) brightness(var(--light));
   }
   .active {
     opacity: 1;
@@ -119,7 +125,7 @@
     position: absolute;
     inset: 0;
     background:
-      radial-gradient(90% 55% at 50% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+      radial-gradient(90% 55% at 50% 0%, var(--remote-wash), transparent 70%),
       linear-gradient(180deg, var(--scrim-top), var(--scrim-bottom));
   }
   @keyframes drift {

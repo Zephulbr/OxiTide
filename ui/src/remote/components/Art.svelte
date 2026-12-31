@@ -40,7 +40,7 @@
     flex: none;
     overflow: hidden;
     border-radius: var(--radius-card-sharp);
-    background: var(--surface-2);
+    background: var(--lit-fill);
     color: var(--text-muted);
   }
   .round {

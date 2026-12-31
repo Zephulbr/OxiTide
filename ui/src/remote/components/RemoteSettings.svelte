@@ -86,7 +86,7 @@
     overflow: hidden;
     border-radius: 6px;
     background: var(--surface-3);
-    box-shadow: 0 4px 10px rgb(0 0 0 / 0.35);
+    box-shadow: 0 4px 10px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
   }
   .disc {
     border-radius: 50%;

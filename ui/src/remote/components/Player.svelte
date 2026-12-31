@@ -892,7 +892,7 @@
     translate: var(--end, 0 0);
     scale: 0;
     transition: scale 0.4s var(--ease-in-out);
-    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
+    filter: drop-shadow(0 1px 2px rgb(var(--drop-ink) / calc(0.5 * var(--drop-depth))));
   }
   .loud .ring {
     opacity: 1;

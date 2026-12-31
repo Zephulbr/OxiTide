@@ -4,15 +4,17 @@
   import type { RemoteTrack } from "../../lib/api";
   import { useFrame, useRemote } from "../context";
   import { art } from "../convert";
-  import { bottom, clamp, edgePath, glowFor, playerFrame, ringPath, smooth, tug } from "../dock";
+  import { bottom, clamp, edgePath, playerFrame, ringPath, smooth, tug } from "../dock";
   import { drags, type Drags } from "../drags";
-  import { coverCeilings } from "../dynamic.svelte";
+  import { coverTones } from "../dynamic.svelte";
   import { bottomReturns, endsOpen, meaning, swiped, SWIPES, type Move } from "../gestures";
   import { t } from "../i18n.svelte";
   import { motion } from "../motion";
   import { coverShape } from "../shape.svelte";
   import { GLIDE, Glide } from "../shell";
   import { leaves, skip, type Way } from "../skips";
+  import { theme } from "../theme.svelte";
+  import { glowFor } from "../tones";
   import { Turns } from "../turns.svelte";
 
   /// What plays, at the bottom of every page (RM2-D10 to D14): the cover, and a bar of glass that comes out of it.
@@ -35,7 +37,7 @@
   const playing = $derived(store.state?.playing ?? false);
   const casting = $derived(store.state?.castDevice ?? null);
   const pictures = new Turns(() => art(track.cover, 320));
-  const glow = $derived(glowFor(track.cover ? coverCeilings.get(track.cover) : undefined));
+  const glow = $derived(glowFor(track.cover ? coverTones.get(track.cover) : undefined, theme.current));
 
   let glass = $state<HTMLElement | null>(null);
   let bar = $state<HTMLElement | null>(null);
@@ -253,7 +255,7 @@
 <div class="small" use:drags={swipes}>
   <div class="glass box" bind:this={glass}></div>
 
-  <div class="bar" bind:this={bar} style:--glow={glow}>
+  <div class="bar" bind:this={bar} style:--light={glow.light} style:--strength={glow.strength}>
     {#each [0, 1] as i (i)}
       <!-- The cover carries on into the glass, mirrored at its edge, and fades out before it ends. -->
       <div class="pour" class:active={pictures.active === i} aria-hidden="true">
@@ -333,7 +335,7 @@
     transition: opacity 0.7s linear;
   }
   .pour.active {
-    opacity: var(--remote-pour);
+    opacity: var(--strength);
   }
   .pour i {
     position: absolute;
@@ -343,7 +345,7 @@
     height: 76px;
     transform: scale(var(--scale, 1));
     transform-origin: 0 0;
-    filter: blur(8px) saturate(1.35) brightness(var(--glow));
+    filter: blur(8px) saturate(var(--remote-pour-saturate)) brightness(var(--light));
   }
   .pour img {
     position: absolute;

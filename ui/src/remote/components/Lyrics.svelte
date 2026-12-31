@@ -161,7 +161,7 @@
     font-weight: 750;
     line-height: 1.28;
     letter-spacing: -0.015em;
-    opacity: 0.4;
+    opacity: var(--remote-unsung);
     transition: opacity 0.24s;
   }
   .synced li[aria-current] {
