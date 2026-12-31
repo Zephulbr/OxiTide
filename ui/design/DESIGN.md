@@ -2180,12 +2180,24 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
 - **The player** grows out of the small one over the page and follows the finger (480ms open, 360ms closed), and goes
   back the same way, by its chevron or by Back. In it a finger that goes down pulls it closed, wherever it started; up
   brings the queue, sideways changes the track. Only a turn on the outer part of the cover is something else (its
-  volume), and the queue and the lyrics scroll. Messages move to the top while it is open.
-- **What is in it,** from the top: the chevron, *Play on* over the quality line, ⋯; the cover; the title (25px) and the
+  volume), and the queue and the lyrics scroll. Messages are at the top while the big cover is there
+  or a sheet is open; over the queue they are at the bottom, so that the thumb reaches *Undo* and *Open*.
+- **What is in it,** from the top: the chevron, where it plays over the quality line, ⋯; the cover; the title (25px) and the
   heart; the casting line; the seek line; shuffle, previous, play (72px), next, repeat; the error line; the tile *Up
   next*, *Lyrics* and the moon. All of it is drawn ahead of time, and rises 36px as the player opens, from the bottom up.
   The cover takes what the controls leave, so all of it fits a short phone. Where large text needs more than the screen,
   it scrolls, and the player is pulled by its header. On a phone on its side the cover is beside the controls.
+- **Where it plays** is the player's top: the output's name (14px, 650) between its icon and a small chevron, with the
+  quality under it, one key of at least 44px. It opens a sheet with two groups: *On the PC*, each output with the PC's own
+  icon for it and a small line (what the system default is now, *Exclusive*, *Not connected* for the one in use, and *TIDAL Connect*, when
+  the PC has players to offer. The one in use is in the accent with a check. Before one that would play louder than now a
+  second sheet asks, in the PC's words, with one key: *Play at 100%*.
+- **The sleep timer** is the moon at the bottom right of the player. While one runs, the moon is in the accent, 14px
+  instead of 20, with what is left under it (11px, 700, tabular); the key keeps its size. Its sheet has 15, 30, 45 and
+  60 minutes, *End of current track*, *Fade out now* and, while one runs, *Turn off*.
+- **Sheets** (`Sheet.svelte`) come from the bottom, so their rows are near the thumb: a title with an optional small line,
+  a text, a field for a name with its key beside it, then rows of 48px, in groups with a small heading where there are
+  two kinds. One of several has a check at its end. The field's name is selected, ready to be typed over.
 - **The cover** (`Record.svelte`): there is one, drawn over everything else of the player. It is the small player's at
   the bottom, grows into the big one, and parks at 52px over the queue. Its shape is the PC's (*Cover shape* of the PC's
   mode) or the one this phone holds in *Remote settings* (the ⋯ menu).
@@ -2213,7 +2225,9 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
   scrolled. It is as wide as its keys (46px each) and ends at the right. From the left: ⋯, *Play* (accent, 42px), shuffle
   (*Radio* for an artist) and the search. The search opens to the left into a box as wide as the bar can be (260ms), and
   the other keys go left with it; where the box would have under 128px beside the cover (phones narrower than about
-  380px) the first key goes out at the left. × closes it. In the Library the bar holds the two sources, the sort key and
+  380px) the first key goes out at the left. × closes it. The PC's own tracks have a heart between shuffle and the search:
+  filled and in the accent, it leaves only the hearted ones, the last one first (*Only favorites · 43 tracks* under the
+  title). Those five keys are 41px wide on a phone of 320px, the only ones under 44. In the Library the bar holds the two sources, the sort key and
   the search, and a swipe along it changes the source. Grids of 20 or more (mixes, a folder) have the search alone.
 - **The head of a page** (`PageHead.svelte`), one of three:
   - *Cover:* the cover in the middle, 52% of the width and at most 216px, the title (26px), who it is by (accent links),
@@ -2244,7 +2258,8 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
     with its own Play, the first four songs and *See all tracks*, then a shelf per kind; one kind alone is a grid. When
     nothing is found, a key (*Look in your files*, *Look on TIDAL*) searches the other source. TIDAL's own correction, or the PC's, keeps its line.
 - **Library:** three raised keys (86px, accent icon, name, a small line that wraps): Tracks, Mixes, Recent; chips for
-  Playlists, Albums, Artists (Local has the last two); under them the shelf as a grid. TIDAL and Local, the sort key and
+  Playlists, Albums, Artists; under them the shelf as a grid. OxiTide's own playlists come first among TIDAL's and are all
+  there is on the Local side, with "OxiTide · 18 tracks" under the name. TIDAL and Local, the sort key and
   the search are in the page's keys at the bottom. The phone keeps the source, the chip and the sorting.
 - **Explore's links:** rows of page links (genres, moods, decades) are the desktop's name tiles
   (`PageLinkGrid.svelte`), never cards, since TIDAL sends them without artwork. A tile opens its
@@ -2260,8 +2275,12 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
   leads with **Play next** (`skip-forward`). Matching folds case, accents and punctuation on both
   sides (`lib/searchText.ts`, shared with the desktop's track and artist filters): "ac dc",
   "acdc" and "ac/dc" all find AC/DC, "beyonce" finds Beyoncé.
+- **OxiTide's playlists** are a page like any other playlist: the cover head with the first song's cover, *OxiTide*,
+  the count and the length. A song whose source is off, or whose drive is away, stays in its place at 50%, *Unavailable*.
+  *Add to playlist* lists OxiTide's first and TIDAL's under their own headings; for a file there are only OxiTide's.
 - **Queue and lyrics** come up inside the player: the cover parks small at the top with the title, play and next, and a
-  well chooses between the two. The chevron, Back and a finger down go back to the cover first. The tile *Up next* says
+  well chooses between the two. Beside the well are *Show current track* and ⋯, whose sheet has *Save as playlist…* and
+  *Clear what comes next*, which asks first. Taking a row out offers *Undo* for 6s. The chevron, Back and a finger down go back to the cover first. The tile *Up next* says
   what the engine plays next, repeat included, or that the queue ends.
 - **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 40%. A tap on
   a line plays from there. A finger that
@@ -2295,7 +2314,8 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
   the cover head and numbered rows; an artist is the picture head, *Play* for all of it, and the albums; all tracks are
   a plain list. A track whose drive is away is the normal row
   at 50% opacity with "· Unavailable" after the artist, and Play and Add to queue leave it out.
-  The heart is hidden on Local pages (the phone cannot favorite Local items yet).
+  Songs, albums and artists have the same heart as TIDAL's; a song whose drive is away can be hearted and put in a
+  playlist, but not played.
 - **Motion:** page enter (8px up, 240ms) where no cover flies, the small player's bar sliding out of its cover at first sight, the record
   turning once in 12s and running out on pause, title fade per track, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
   toast slide. What fades or rises while the player moves is a layer of its own for that long. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
@@ -2305,7 +2325,7 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
 - **Casting (T64, T66, §2.16):** while the PC casts, the player shows a device line above the seek line
   (12% accent wash, 45% accent border, `cast`, "Playing on <device>" in 600, a *Stop* pill) and the
   small player puts "Playing on <device>" in the accent in the artist's place. When the PC lists devices
-  it may cast to, the player's header has *Play on* (`cast`) over the quality line, casting or not: the shared
-  bottom sheet with a `speaker` row per device (while casting, the others: picking one moves playback
-  there), "Looking…" while the PC browses, then "Available" or "Not found" (disabled, 55%). A cast's
+  it may cast to, they are the second group of *Where it plays*, casting or not, each with `cast`: "Looking…" while the
+  PC browses, then "Available" or "Not found" (disabled, 55%). While casting, the player's top names the device with
+  `cast`; picking another moves playback there, and picking one of the PC's outputs brings it back. A cast's
   playback error has no *Retry*.
