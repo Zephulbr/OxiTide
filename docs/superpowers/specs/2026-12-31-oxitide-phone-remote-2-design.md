@@ -48,7 +48,7 @@ Read on `release/2.x` at `154e510a`, 2026-12-31.
 | F4 | **`prev` starts the track over once it is 3 s in** (`PREV_RESTART_MS`). A swipe that shows the previous record coming in would then be wrong. |
 | F5 | **State goes to the phone only on engine events.** A changed cover shape, output or timer would arrive with the next pause or volume step. |
 | F6 | **15 of the 76 allowed methods are not used by the page.** Among them everything for local search, local hearts and OxiTide playlists (`search_source`, `set_favorite`, `get_favorite_refs`, `library_tracks`, `oxitide_playlists`, `oxitide_playlist`, `oxitide_playlist_add`). |
-| F7 | **The cover's brightness is already known.** `analyze_cover` returns `backdrop` and `ceiling_l`. The page cannot read a TIDAL cover's pixels itself (another origin). |
+| F7 | **The cover's brightness is already known.** `analyze_cover` returns `backdrop` and `ceiling_l`. The page cannot read a TIDAL cover's pixels itself (another origin). (Phase 5: `ceiling_l` is measured through the room's veil, not the cover's own; `tones.ts` takes the veil off.) |
 | F8 | **The document scrolls, not a box inside it.** That is why Firefox's address bar hides. The mock-up scrolls inside boxes, so it proves nothing about this. |
 | F9 | **The mock-up is dark only.** The page follows the phone's light or dark setting. |
 | F10 | **2.0's depth tokens are there for the phone** (`--surface-key`, `--shadow-raised`, `--well-deep`, `--glass-fill`, `--shadow-glass`): it loads the same `tokens.css`, `modes.css` and `themes.css`. |
@@ -133,7 +133,7 @@ From sources, not tried on the owner's phone:
 |---|---|
 | RM2-D31 | **Every gesture has a key.** Next, previous, volume, tabs, ⋯ and close can all be pressed. The cover's volume and the seek line are sliders for a keyboard and a screen reader. When the focus reaches the bottom, it comes back. |
 | RM2-D32 | **Reduced motion:** the record does not turn, nothing travels or grows, the bottom goes and comes in one step. Contrast themes and browsers without blur get an opaque fill. |
-| RM2-D33 | **The light look is tuned with the owner** in a phase of its own (F9), in the real page, on the phone. Until then the light theme is readable but not finished. |
+| RM2-D33 | **The light look is tuned with the owner** in a phase of its own (F9), in the real page, on the phone. Until then the light theme is readable but not finished. Every text is measured over a colourful, a white, a pale and a black cover, in both looks (`contrast.mjs`): in the dark that holds a pale cover down behind the pages. |
 
 ## 5. Measures
 

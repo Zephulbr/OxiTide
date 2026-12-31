@@ -2145,8 +2145,8 @@ as a cover's does).
 ## 4. Phone remote (Track 11)
 
 The phone page served by the LAN remote is a separate entry, not a fourth mode. Its second version (v2.1, spec
-`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell, the player and the pages below are
-new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mockup.html`.
+`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell, the player, the pages and
+the light look below are new. Reference: `ui/design/phone/reference-mockup.html`.
 
 - **Look:** Atmosphere tokens (`data-mode="atmosphere"`) with **Dynamic color (full)**: the PC
   analyses the current cover (`analyze_cover` over RPC, cached on the PC) and the page
@@ -2155,20 +2155,40 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
 - **Room:** `remote/components/Backdrop.svelte` puts the current cover behind every page,
   blurred (56px), slowly drifting (38s alternate; at rest while anything scrolls or the player or the
   tabs move, off under reduced motion), with an accent
-  wash at the top and the shared scrim (`--scrim-top/--scrim-bottom`) as the legibility
-  floor. Covers crossfade over `--dur-mood` after preloading. The blur is drawn once per cover on
+  wash at the top (`--remote-wash`: its hue, not its brightness) and the shared scrim
+  (`--scrim-top/--scrim-bottom`) as the legibility floor. The whole page lies on it, without the desktop's panels, so
+  in the dark a pale cover is held down to a tone of 47% (`lightFor`, `tones.ts`), and the muted text is a shade
+  lighter than the desktop's (#c4bbb0, soft text 76%). Covers crossfade over `--dur-mood` after preloading. The blur is drawn once per cover on
   a 96px canvas (`remote/room.ts`), never as a filter on what moves; Safari, which has no canvas
   filter, keeps the CSS one.
 - **Theme:** follows the phone's `prefers-color-scheme` (`remote/theme.svelte.ts`; the page
   CSP forbids inline scripts), so `themes.css` applies unchanged and the palette is
   re-analysed for the active room.
+- **The light look** is the same glass over a light page, not paper (`remote.css`). The numbers, dark and light:
+
+  | | Dark | Light |
+  |---|---|---|
+  | Frost behind the glass (blur 18px) | saturate 2, contrast 0.68, brightness 0.66 | 2.2, 0.56, 1.28: a black sleeve is lifted |
+  | Fill: small player, keys and search, tabs | `--glass-fill` (50%), 46%, 36% graphite | 54%, 48%, 42% white paper |
+  | A cover's glow in the small player | 86%, a pale one dimmed | a dark one laid on thinner, black 32%, at most 86% |
+  | An open sheet over the page | 60% `--bg` | 30% warm ink, never white: that would bleach the page |
+  | Under a page's title, and behind the tabs | `--bg` | the room's own colour, from the cover's mean colour and the accent |
+  | The queue's playing row | `--surface-2` | 12% accent: ink greys a coloured page |
+  | Played songs; lyrics that are not sung | 58%; 43% | 70%; 55% |
+
+  Keys are white paper. Empty tiles and the best match are `--lit-fill`. Shadows are `--drop-ink` times `--drop-depth`
+  everywhere, so none of them is a black pool on a light page.
+- **Readable, measured:** every text has WCAG's 4.5 to 1 over what is really behind it (large ones and the queue's
+  played songs 3 to 1), in both looks, with a colourful, a white, a pale and a black cover:
+  `node scripts/smoke/phone/contrast.mjs`.
 - **Depth** (as §2.19): what you press is a raised key (`.key`), what you choose or slide in is a well (`.well`), and
   the plate in it is what is chosen. What floats over the page is glass (`.glass` in `remote.css`): the page behind it
   blurred by 18px with its range narrowed (`--remote-frost`), so a white sleeve cannot wash the text out, a lit edge,
   and a light that falls on the upper edge (`--spot`). Without blur, and in contrast themes, its fill is opaque.
 - **The bottom** (`dock.ts` has the numbers). A glass pill, 274 × 60, 10px from the bottom, with three icons: Home,
   Explore, Library. Over it the small player: a 76px cover with a glass bar of the same height coming out of it, 10px
-  from the sides, corners 14px. The cover's colours glow into the bar, less for a bright cover. Its lit upper edge is
+  from the sides, corners 14px. The cover's colours glow into the bar, less for a cover that is hard to read on
+  (`glowFor`). Its lit upper edge is
   the progress.
 - **Making room:** as the page scrolls down, the pill sinks and the cover crosses to the right, shrinks to 56px and
   takes the bar in. It ends as a record (or a sleeve) in a 5px glass rim with the progress as a ring, 26px from the
@@ -2282,16 +2302,16 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
   well chooses between the two. Beside the well are *Show current track* and ⋯, whose sheet has *Save as playlist…* and
   *Clear what comes next*, which asks first. Taking a row out offers *Undo* for 6s. The chevron, Back and a finger down go back to the cover first. The tile *Up next* says
   what the engine plays next, repeat included, or that the queue ends.
-- **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 40%. A tap on
+- **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 43% (light 55%). A tap on
   a line plays from there. A finger that
   scrolls stops the following, and the key *Follow the song* takes it up again.
 - **Queue** (`remote/components/QueuePanel.svelte`): scrolls in a box of its own, and opens scrolled to the playing row (one row
   of context above it), and follows it to the next track only while that row was on screen, as
   the desktop rail does; a listener who scrolled away is left there. The playing row has a
-  `--surface-2` wash, a 3px accent bar on its left edge, an accent title and the `disc-3` mark
+  `--surface-2` wash (light: 12% accent), a 3px accent bar on its left edge, an accent title and the `disc-3` mark
   over its cover on a `--bg` scrim (turning in 60 steps a turn while the PC plays, still when
-  paused or with reduced motion). Played rows fade to 50% (cover, text, time), like the desktop
-  rail's played rows.
+  paused or with reduced motion). Played rows fade to 58%, in the light to 70% (cover, text, time), as the
+  desktop rail's do.
 - **Volume** (`volumeTurn.ts`, `volume.svelte.ts`): a turn of the finger round the outer part of the cover (from 30% of
   its width out, and 24px beside it), either way and from anywhere; 62% of the cover's width along the turn is all of
   it. A quick finger swipes instead, unless the line is there. The line runs round the cover, open at the bottom: 1.5px
