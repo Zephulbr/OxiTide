@@ -519,6 +519,23 @@ impl Queue {
         self.playing = false;
     }
 
+    /// Remove what comes after the current track, which plays on. The tracks
+    /// before it stay. The rest of a context that is still loading must not
+    /// come in afterwards, so the context ends here too. False when there is
+    /// nothing to remove.
+    pub fn clear_next(&mut self) -> bool {
+        let Some(cur) = self.current else {
+            return false;
+        };
+        self.context += 1;
+        self.added_end = None;
+        if cur + 1 >= self.items.len() {
+            return false;
+        }
+        self.items_mut().truncate(cur + 1);
+        true
+    }
+
     /// "Add to queue": the items go after the tracks the user added earlier
     /// that are still to play, else right after the current track, so added
     /// tracks play before the rest of the context, in the order they were
@@ -1761,6 +1778,66 @@ mod tests {
         q.push(vec![item(7)]);
         assert!(!q.extend_context(vec![item(4)], context));
         assert_eq!(ids(&q), vec![7]);
+    }
+
+    #[test]
+    fn clear_next_keeps_the_playing_track_and_what_came_before_it() {
+        let mut q = Queue::default();
+        q.play_new_context((1..=5).map(item).collect(), 0);
+        q.next();
+        q.push(vec![item(9)]);
+        let (context, rev) = (q.context(), q.rev());
+        assert!(q.clear_next());
+        assert_eq!(ids(&q), vec![1, 2]);
+        assert_eq!(q.current_index(), Some(1));
+        assert!(q.is_playing());
+        assert!(q.rev() > rev);
+        assert_eq!(q.peek_next_index(), None);
+        assert!(
+            !q.extend_context(vec![item(6)], context),
+            "the rest of the list must not come in after it"
+        );
+        // Nothing is left of the added run: the next track added is the next one.
+        q.push(vec![item(7)]);
+        assert_eq!(ids(&q), vec![1, 2, 7]);
+    }
+
+    #[test]
+    fn clear_next_with_nothing_to_remove_changes_no_item() {
+        let mut q = Queue::default();
+        assert!(!q.clear_next(), "an empty queue");
+        q.play_new_context(vec![item(1), item(2)], 1);
+        let rev = q.rev();
+        assert!(!q.clear_next());
+        assert_eq!((ids(&q), q.rev()), (vec![1, 2], rev));
+    }
+
+    /// What is left is still a queue: Repeat All starts it over, repeat one
+    /// stays, and turning shuffle off sorts it.
+    #[test]
+    fn clear_next_leaves_repeat_and_shuffle_as_they_are() {
+        let mut q = Queue::default();
+        q.play_new_context((1..=4).map(item).collect(), 0);
+        q.next();
+        q.set_repeat(RepeatMode::All);
+        q.clear_next();
+        assert_eq!(q.on_track_ended(), Some(0));
+        q.set_repeat(RepeatMode::One);
+        q.clear_next();
+        assert_eq!((ids(&q), q.on_track_ended()), (vec![1], Some(0)));
+
+        q.play_context_shuffled((1..=6).map(item).collect());
+        q.set_repeat(RepeatMode::Off);
+        q.next();
+        q.next();
+        let playing = q.current().unwrap().track_id.clone();
+        q.clear_next();
+        assert!(q.shuffle());
+        q.set_shuffle(false);
+        let left = ids(&q);
+        assert_eq!(left.len(), 3);
+        assert!(left.is_sorted(), "{left:?}");
+        assert_eq!(q.current().unwrap().track_id, playing);
     }
 
     /// Two clicks in a list that is still loading send the same rows twice;

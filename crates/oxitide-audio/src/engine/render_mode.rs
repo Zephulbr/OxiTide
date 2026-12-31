@@ -672,6 +672,12 @@ fn command(inner: &Arc<Inner>, state: &mut RenderState, cmd: EngineCmd, out: &mu
                 out.push(Out::State);
             }
         }
+        EngineCmd::ClearNext => {
+            if q.clear_next() {
+                state.sync_queue(&q);
+            }
+            out.push(Out::State);
+        }
         EngineCmd::Clear => {
             state.cancel_fade(true);
             q.clear();

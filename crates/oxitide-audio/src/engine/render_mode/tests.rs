@@ -1080,6 +1080,10 @@ fn every_queue_edit_reaches_queue_changed_with_a_bumped_rev() {
             Box::new(|e: &Engine| e.handle(EngineCmd::SetShuffle(false)).unwrap()),
         ),
         (
+            "clear next",
+            Box::new(|e: &Engine| e.handle(EngineCmd::ClearNext).unwrap()),
+        ),
+        (
             "play",
             Box::new(|e: &Engine| {
                 e.handle(EngineCmd::PlayContext {

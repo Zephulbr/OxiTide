@@ -206,6 +206,9 @@ pub enum EngineCmd {
         items: Vec<QueueItem>,
     },
     Clear,
+    /// Remove what comes after the current track (`Queue::clear_next`). It
+    /// plays on, and like any queue edit the prefetch follows.
+    ClearNext,
     /// Fade the output to silence over `duration_ms`, then pause at the current
     /// position. The pre-fade volume is restored for the next play; a
     /// play/pause or volume change cancels the fade.
@@ -1176,6 +1179,10 @@ impl Engine {
                     self.inner.queue.lock().unwrap().insert_at(index, items);
                     self.emit(EngineEvent::State(self.state()));
                 }
+            }
+            EngineCmd::ClearNext => {
+                self.inner.queue.lock().unwrap().clear_next();
+                self.emit(EngineEvent::State(self.state()));
             }
             EngineCmd::Clear => {
                 self.cancel_fade();
@@ -9969,6 +9976,55 @@ mod tests {
         );
         wait_for(|| !engine.state().playing && output.samples().len() >= 3 * 176_400);
         assert_eq!(output.samples().len(), 3 * 176_400);
+    }
+
+    /// The phone's *Clear*: the track that plays is heard to its last sample,
+    /// nothing of the prefetched one is, and a track added afterwards follows
+    /// without a gap.
+    #[test]
+    fn clear_next_drops_a_prefetched_track_and_plays_on() {
+        // A crossfade holds back the end of a track that has one to follow.
+        for fade_ms in [0, 500] {
+            let (engine, output, order) = queue_edit_engine(&[1, 2, 3], 10);
+            engine.set_dsp(crossfade(fade_ms, false));
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![item(1), item(2), item(3)],
+                    start: 0,
+                })
+                .unwrap();
+            wait_for(|| order.lock().unwrap().contains(&2));
+            engine.handle(EngineCmd::ClearNext).unwrap();
+            let state = engine.state();
+            assert_eq!((state.queue.len(), state.current_index), (1, Some(0)));
+            assert!(state.playing);
+            assert!(
+                output.samples().len() < 176_400,
+                "cleared while track 1 still plays"
+            );
+            wait_for(|| !engine.state().playing);
+            assert_eq!(output.samples().len(), 176_400, "crossfade {fade_ms}");
+            assert!(engine.state().ended, "the queue played out");
+        }
+
+        // Again, with a track added before the end.
+        let (engine, output, order) = queue_edit_engine(&[1, 2, 3], 10);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| order.lock().unwrap().contains(&2));
+        engine.handle(EngineCmd::ClearNext).unwrap();
+        engine
+            .handle(EngineCmd::Enqueue {
+                items: vec![item(3)],
+            })
+            .unwrap();
+        wait_for(|| !engine.state().playing && output.samples().len() >= 2 * 176_400);
+        assert_eq!(output.samples().len(), 2 * 176_400);
+        assert_eq!(output.opens(), 1, "no gap between them");
     }
 
     /// "Add to queue" now lands right after the current track when nothing
