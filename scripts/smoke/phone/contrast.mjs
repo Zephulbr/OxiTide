@@ -32,6 +32,7 @@ const TEXTS = `(() => {
   const found = [];
   const glass = [...document.querySelectorAll(".dock .glass")].filter((el) => getComputedStyle(el).visibility === "visible" && Number(getComputedStyle(el).opacity) > 0.5);
   const under = Math.min(innerHeight, ...glass.map((el) => el.getBoundingClientRect().top).filter((top) => top > 0));
+  const fading = document.getAnimations().filter((one) => one.playState === "running" && Number.isFinite(one.effect.getComputedTiming().endTime) && one.effect.getKeyframes().some((frame) => "opacity" in frame)).map((one) => one.effect.target);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const text = node.data.trim();
@@ -50,7 +51,8 @@ const TEXTS = `(() => {
         [left, right, top, bottom] = [Math.max(left, r.left), Math.min(right, r.right), Math.max(top, r.top), Math.min(bottom, r.bottom)];
       }
     }
-    if (shown < 0.05) continue;
+    // What is on its way in or out is measured once it is there.
+    if (shown < 0.05 || fading.some((node) => node.contains(el))) continue;
     for (const r of range.getClientRects()) {
       const box = [Math.max(left, r.left), Math.max(top, r.top), Math.min(right, r.right), Math.min(bottom, r.bottom)];
       if (box[2] - box[0] < 6 || box[3] - box[1] < r.height * 0.8) continue;

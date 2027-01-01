@@ -175,6 +175,10 @@ async function firefox(dir, { width, height, light, still, lang = "en-US" }) {
     "browser.startup.homepage_override.mstone": "ignore",
     "intl.accept_languages": `${lang}, en`,
     "dom.w3c_touch_events.enabled": 1,
+    // Its fingers go the way a real one goes, so it scrolls with them, and begins to as soon as on a phone.
+    "remote.events.async.touch.enabled": true,
+    "apz.touch_start_tolerance": "0.06",
+    "apz.touch_move_tolerance": "0.03",
     "layout.css.prefers-color-scheme.content-override": light ? 1 : 0,
     "ui.prefersReducedMotion": still ? 1 : 0,
   };
@@ -183,7 +187,8 @@ async function firefox(dir, { width, height, light, still, lang = "en-US" }) {
   const child = spawn(
     find("firefox"),
     ["--headless", "--no-remote", "--new-instance", "--profile", profile, "--remote-debugging-port", "0"],
-    { stdio: ["ignore", "pipe", "pipe"] },
+    // What lies outside its window gets no touch.
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...env, MOZ_HEADLESS_WIDTH: "1000", MOZ_HEADLESS_HEIGHT: "1200" } },
   );
   const endpoint = await new Promise((resolve, reject) => {
     let said = "";
@@ -230,12 +235,9 @@ async function firefox(dir, { width, height, light, still, lang = "en-US" }) {
       const { data } = await line.send("browsingContext.captureScreenshot", { context });
       await writeFile(to, Buffer.from(data, "base64"));
     },
-    /// Its fingers scroll nothing, so a wheel does it.
-    scroll: ([x, y], by, ms) =>
-      line.send("input.performActions", {
-        context,
-        actions: [{ type: "wheel", id: "wheel", actions: [{ type: "scroll", x: Math.round(x), y: Math.round(y), deltaX: 0, deltaY: by, duration: ms }] }],
-      }),
+    scroll(at, by, ms) {
+      return this.drag(at, [at[0], at[1] - by], ms, 40);
+    },
     drag: (from, to, ms, rest = 0) =>
       finger([move(from), down, move(to, ms), ...(rest ? [{ type: "pause", duration: rest }] : []), up]),
     tap: (at) => finger([move(at), down, { type: "pause", duration: 40 }, up]),

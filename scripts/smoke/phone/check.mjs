@@ -127,10 +127,19 @@ async function run(part, browser, width, height, dir) {
     check("the last key is as far from the edge as from above and below", near(now.glass.x + now.glass.w - now.skip.x - now.skip.w, (now.glass.h - now.skip.h) / 2, width < 340 ? 8 : 3), [now.glass.x + now.glass.w - now.skip.x - now.skip.w, (now.glass.h - now.skip.h) / 2]);
 
     /* ---- It makes room (RM2-D12), and the cover that stays skips (RM2-D13) ---- */
-    const side = [width - 12, height * 0.55];
+    // Not at the edge: a desktop's Firefox has a scrollbar there that a finger drags.
+    const side = [width / 2, height * 0.55];
+    /// The page glides on after a finger left it, and Firefox takes the next one only to stop that.
+    const rest = async () => {
+      for (let was = -1, y = (await look()).y; y !== was; y = (await look()).y) {
+        was = y;
+        await sleep(200);
+      }
+    };
     await page.scroll(side, 260, 260);
     now = await until((s) => near(s.cover?.w, 56) && s.pill.seen === 0);
-    await sleep(500);
+    await rest();
+    await sleep(300);
     now = await look();
     await shot("away");
     check("scrolling down leaves the cover alone, 56, at the right, 26 from the edge", near(now.cover?.w, 56) && near(now.cover?.right, 26) && near(now.cover?.below, 15), [now.y, now.room, now.cover]);
@@ -151,18 +160,12 @@ async function run(part, browser, width, height, dir) {
     check("pulled down, the rest comes back", now.pill?.seen > 0.99 && near(now.cover?.w, 76), [now.pill?.seen, now.cover?.w]);
     await page.scroll(side, 260, 260);
     now = await until((s) => s.pill?.seen === 0);
+    await rest();
     await page.scroll([side[0], height * 0.3], -160, 200);
     now = await until((s) => s.pill?.seen > 0.99);
     check("scrolling up brings it back too", now.pill?.seen > 0.99, now.pill?.seen);
 
     /* ---- Tab to tab (RM2-D6), each at its own place (RM2-D5) ---- */
-    /// The page glides on after a finger left it.
-    const rest = async () => {
-      for (let was = -1, y = (await look()).y; y !== was; y = (await look()).y) {
-        was = y;
-        await sleep(200);
-      }
-    };
     await rest();
     await page.eval("(scrollTo(0, 1e6), 1)");
     await until((s) => s.pill?.seen === 0);
@@ -283,7 +286,7 @@ async function run(part, browser, width, height, dir) {
     await page.drag([width / 2, height * 0.75], [width / 2, height * 0.3], 240, 60);
     await sleep(500);
     now = await look();
-    if (browser !== "firefox") check("the queue scrolls in its own box", now.list > top + 80, [top, now.list]);
+    check("the queue scrolls in its own box", now.list > top + 80, [top, now.list]);
     check("the page under it does not, and the player stays", near(now.y, left, 2) && now.open, [now.y, now.open]);
     await page.drag([width / 2, height * 0.35], [width / 2, height * 0.8], 240, 60);
     await sleep(500);
@@ -396,15 +399,34 @@ async function run(part, browser, width, height, dir) {
       await sleep(200);
     }
     // A finger takes the cover along; a key brings the next one in from the right, and the one before from the left.
-    for (const [name, key, side] of [["next key takes it to the left", ".player .transport .play + .key", -1], ["previous key to the right", ".player .transport .key", 1]]) {
-      const title = (await look()).playing;
-      await page.eval(`(() => { const at = window.__at = []; const end = performance.now() + 1200; const fly = document.querySelector(".fly"); (function step() { const r = fly.getBoundingClientRect(); at.push(r.x + r.width / 2 - ${cx}); if (performance.now() < end) requestAnimationFrame(step); })(); })()`);
-      await page.tap(await spot(key));
-      now = await until((s) => s.playing !== title, 3000);
+    const [onKey, backKey] = [".player .transport .play + .key", ".player .transport .key"];
+    /// On which sides the cover is seen while `work` goes on and after: -1 is left.
+    const sides = async (work) => {
+      await page.eval(`(() => { const at = window.__at = []; const fly = document.querySelector(".fly"); window.__looks = true; (function step() { const r = fly.getBoundingClientRect(); at.push(r.x + r.width / 2 - ${cx}); if (window.__looks) requestAnimationFrame(step); })(); })()`);
+      await work();
       await sleep(1000);
-      const off = (await page.eval("window.__at")).filter((x) => Math.abs(x) > 12).map(Math.sign);
+      return (await page.eval("(window.__looks = false, window.__at)")).filter((x) => Math.abs(x) > 12).map(Math.sign);
+    };
+    for (const [name, key, side] of [["next key takes it to the left", onKey, -1], ["previous key to the right", backKey, 1]]) {
+      const title = (await look()).playing;
+      const off = await sides(async () => {
+        await page.tap(await spot(key));
+        now = await until((s) => s.playing !== title, 3000);
+      });
       check(`the ${name}, and the other comes from there`, now.playing !== title && off[0] === side && off[off.length - 1] === -side, off.join(""));
     }
+    // Back before the next one was there: it comes from the left all the same.
+    const places = [await spot(onKey), await spot(backKey)];
+    const began = pc.state().currentIndex;
+    let off = await sides(async () => {
+      for (const key of places) await page.tap(key);
+    });
+    check("on and at once back ends with one from the left", pc.state().currentIndex === began && off[off.length - 1] === -1, off.join(""));
+    // A song that cannot play does not turn it round.
+    pc.bar([began - 1]);
+    off = await sides(() => page.tap(places[1]));
+    check("back over a song that cannot play, the one before it comes from the left", pc.state().currentIndex === began - 2 && off[off.length - 1] === -1, [pc.state().currentIndex - began, off.join("")]);
+    pc.bar([]);
 
     /* ---- The seek line (RM2-D20) ---- */
     let was = asked("seek");
@@ -473,9 +495,39 @@ async function run(part, browser, width, height, dir) {
     check("pulled down by the small cover, the big one is back, and the player stays", now.open && near(now.fly.w, size, 0.5), [now.open, now.fly.w]);
     await sleep(200);
     const title = await spot(".player .titles");
-    await page.drag(title, [title[0], title[1] - height * 0.35], 200);
-    now = await until((s) => s.list !== null && near(s.fly.w, 52, 0.5));
+    const raise = async () => {
+      await page.drag(title, [title[0], title[1] - height * 0.35], 200);
+      const seen = await until((s) => s.list !== null && near(s.fly.w, 52, 0.5));
+      await sleep(300);
+      return seen;
+    };
+    now = await raise();
     check("a finger up brings the queue", now.list !== null && now.open, now.list);
+
+    /* ---- From its top the queue goes down with a finger (RM2-D37) ---- */
+    const pull = (from = row) => page.drag([width * 0.5, from], [width * 0.5, Math.min(height - 4, from + height * 0.35)], 200);
+    const lay = async (top) => {
+      await page.eval(`(() => { document.querySelector(".player .scroller").scrollTop = ${top}; return 1; })()`);
+      await sleep(150);
+    };
+    await lay(120);
+    await pull();
+    await sleep(600);
+    now = await look();
+    check("a finger down on the queue scrolls it while there is more above", now.list !== null && near(now.fly.w, 52, 0.5), [now.list, now.fly.w]);
+    await lay(0);
+    was = asked("queue_jump");
+    await pull();
+    now = await until((s) => s.list === null && near(s.fly.w, size, 0.5));
+    check("the next one, from its top, brings the cover back", now.list === null && now.open && near(now.fly.w, size, 0.5), [now.list, now.open]);
+    check("and plays nothing it went over", asked("queue_jump") === was);
+    await sleep(200);
+    await raise();
+    await lay(0);
+    await page.drag([width * 0.5, height * 0.7], [width * 0.5, height * 0.4], 240, 60);
+    await sleep(500);
+    now = await look();
+    check("a finger up from there scrolls as ever", now.open && now.list > 60, now.list);
     await page.eval("history.back()");
     await until((s) => s.list === null && near(s.fly.w, size, 0.5));
 
@@ -893,7 +945,7 @@ async function run(part, browser, width, height, dir) {
     await page.drag([width * 0.5, y], [width * 0.5, y - 180], 240, 40);
     await sleep(700);
     now = await look();
-    if (browser !== "firefox") check("up and down on a song scrolls the page", now.y > before + 100, [before, now.y]);
+    check("up and down on a song scrolls the page", now.y > before + 100, [before, now.y]);
     check("and is no swipe", asked("queue_play_next") === was[0] && now.sheet === null, now.sheet);
     await sleep(500);
 

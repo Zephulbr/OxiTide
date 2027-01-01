@@ -348,10 +348,22 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
     for (const res of streams) res.write(`event: ${name}\nid: ${eventId}\ndata: ${JSON.stringify(data)}\n\n`);
   };
   const tell = () => send("state", state());
+  /// Rows that cannot play. The PC finds out a moment after it got there and passes them over the way it was going.
+  let dead = [];
+  let passing = null;
   const start = (to, ms = 0) => {
+    const back = index !== null && to === index - 1;
     index = to;
     at = { ms, since: Date.now() };
     playing = true;
+    clearTimeout(passing);
+    if (!dead.includes(to)) return;
+    passing = setTimeout(() => {
+      const on = back && to > 0 ? to - 1 : to + 1;
+      if (on < queue.length) start(on);
+      else playing = false;
+      tell();
+    }, 170);
   };
   const replace = (items, first) => {
     queue = items;
@@ -706,6 +718,8 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       Object.assign(said, fields);
       tell();
     },
+    /// These rows of the queue cannot play from now on.
+    bar: (rows) => void (dead = rows),
     /// Somebody hearts one of its files there, or takes the heart away: `kind` is track, album or artist.
     heart: heartFile,
     /// Its playback stops with an error.
@@ -717,6 +731,7 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       }),
     close: () => {
       clearInterval(beat);
+      clearTimeout(passing);
       for (const res of streams) res.end();
       server.closeAllConnections();
       server.close();
