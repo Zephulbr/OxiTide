@@ -200,11 +200,8 @@
     if (from && top && top.key !== under) flights.open(top.key, from);
   }
 
-  /// Over what the lyrics have at the bottom of the player (*Follow the song*).
-  const PANEL_CLEAR = 72;
-
   /// A message keeps clear of whatever is at the bottom now. Under the big cover the keys are there, and so is a sheet
-  /// (`sheet`): it goes to the top. Over the queue it is at the bottom, where the thumb can press what it offers.
+  /// (`sheet`): it goes to the top. Over the queue it is right over the keys at the bottom, where the thumb can press what it offers.
   function clear(node: HTMLElement, sheet: boolean) {
     const place = () => {
       const player = shell.player.at > 0.5;
@@ -213,7 +210,7 @@
       const away = shell.away.at;
       const bar = 62 * Math.max(shell.search.at, shell.keys.at) * (1 - smooth(0.4, 1, away));
       const page = (shell.empty ? 88 : bottom(shell.room.width || 360, { away }).clear) + bar;
-      node.style.setProperty("--clear", `${(panel ? PANEL_CLEAR : page).toFixed(0)}px`);
+      node.style.setProperty("--clear", `${(panel ? shell.low + 8 : page).toFixed(0)}px`);
     };
     const stop = shell.watch(place);
     return {

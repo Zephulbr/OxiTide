@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { flushSync, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import FavoriteHeart, { toggledFx, type HeartFx } from "../../lib/components/FavoriteHeart.svelte";
   import Icon from "../../lib/components/Icon.svelte";
@@ -7,17 +7,17 @@
   import { tidalId } from "../../lib/refs";
   import { useFrame, useRemote } from "../context";
   import { art, fromQueueItem, type RowTrack } from "../convert";
-  import { bottom, clamp, playerFrame, smooth, type Spot } from "../dock";
+  import { bottom, clamp, lerp, playerFrame, smooth, type Spot } from "../dock";
   import { drags, type Drags } from "../drags";
   import { adrift, focusOn, holder, ringed } from "../focus";
-  import { endsOpen, meaning, PANEL_TRAVEL, swiped, SWIPES, type Move, type Zone } from "../gestures";
+  import { endsOpen, meaning, PANEL_TRAVEL, swiped, SWIPES, tabRule, type Move, type Zone } from "../gestures";
   import { t } from "../i18n.svelte";
   import { motion } from "../motion";
   import { nextRepeat, qualityBadges, VOLUME_FINE, VOLUME_STEP } from "../nowPlaying";
   import { Places } from "../places.svelte";
   import { hrefFor, type RemoteRoute } from "../routes";
   import { coverShape } from "../shape.svelte";
-  import { GLIDE, OUT } from "../shell";
+  import { GLIDE, Glide, OUT, type Ease } from "../shell";
   import { skip, type Way } from "../skips";
   import { Sleep } from "../sleep.svelte";
   import { Volume } from "../volume.svelte";
@@ -146,6 +146,11 @@
   let bar = $state<HTMLElement | null>(null);
   let spot = $state<HTMLElement | null>(null);
   let sheet = $state<HTMLElement | null>(null);
+  let panes = $state<HTMLElement | null>(null);
+  let low = $state<HTMLElement | null>(null);
+  let seg = $state<HTMLElement | null>(null);
+  let plate = $state<HTMLElement | null>(null);
+  let tools = $state<HTMLElement | null>(null);
   let close = $state<HTMLButtonElement | null>(null);
   let record = $state<Record | null>(null);
   let queue = $state<QueuePanel | null>(null);
@@ -189,10 +194,16 @@
       sheet.style.opacity = (smooth(0.12, 0.5, up) * smooth(0.6, 1, p)).toFixed(3);
       sheet.style.transform = up >= 1 ? "" : `translateY(${((1 - up) * (height - 200)).toFixed(1)}px)`;
     }
+    if (low) {
+      // It does not fade: glass in something that does has nothing behind it to show.
+      const seated = smooth(0.3, 1, up) * smooth(0.5, 1, p);
+      low.style.visibility = seated > 0 ? "visible" : "hidden";
+      low.style.transform = seated >= 1 ? "" : `translateY(${((1 - seated) * 100).toFixed(1)}%)`;
+    }
     arrived();
   }
   $effect(() => {
-    void [pane, ground, top, face, deck, bar, sheet];
+    void [pane, ground, top, face, deck, bar, sheet, low];
     return shell.watch(paint);
   });
 
@@ -288,22 +299,89 @@
 
   /* ---- The queue and the lyrics ---- */
 
-  let shows = $state<"queue" | "lyrics">("queue");
-  /// It is made when it comes up, and gone once it is down.
+  /// They lie side by side, the queue at the left, and go from one to the other like the tabs' pages.
+  const PANES = ["queue", "lyrics"] as const;
+  type Pane = (typeof PANES)[number];
+  let shows = $state<Pane>("queue");
+  /// They are made when they come up, and gone once they are down: the one that shows, and the other (`both`) once it is
+  /// wanted. Until then each keeps its place.
   let raised = $state(false);
+  let both = $state(false);
+  /// Both can be seen, on the way from one to the other.
+  let sliding = $state(false);
+  const side = new Glide(0, slide);
+  let follows = $state(true);
+  /// Where the two words are, for the plate under them: the left end and the width of each.
+  let words: [number, number][] = [];
+
+  function slide() {
+    const at = side.at;
+    if (panes) panes.style.transform = at ? `translateX(${(-50 * at).toFixed(3)}%)` : "";
+    if (tools) tools.style.opacity = (1 - smooth(0, 0.6, at)).toFixed(3);
+    if (!plate || words.length < 2) return;
+    const [x, w] = [0, 1].map((i) => lerp(words[0][i], words[1][i], clamp(at)));
+    plate.style.width = `${w.toFixed(1)}px`;
+    plate.style.transform = `translateX(${x.toFixed(1)}px)`;
+  }
+  $effect(() => {
+    void [panes, tools, plate];
+    untrack(slide);
+  });
+  $effect(() => {
+    if (!seg) return;
+    const keys = [...seg.querySelectorAll("button")];
+    const look = () => {
+      words = keys.map((key) => [key.offsetLeft, key.offsetWidth]);
+      slide();
+    };
+    untrack(look);
+    if (typeof ResizeObserver === "undefined") return;
+    const sized = new ResizeObserver(look);
+    for (const key of keys) sized.observe(key);
+    return () => sized.disconnect();
+  });
+
+  // Long words or large text take a second row for the keys: the lists and the messages leave room for as much as
+  // there is.
+  $effect(() => {
+    if (!low || !sheet || typeof ResizeObserver === "undefined") return;
+    const [keys, lists] = [low, sheet];
+    const sized = new ResizeObserver(() => {
+      const high = keys.offsetHeight;
+      lists.style.setProperty("--keys", `${high}px`);
+      shell.low = high + 10 - parseFloat(getComputedStyle(keys).paddingBottom);
+    });
+    sized.observe(keys);
+    return () => sized.disconnect();
+  });
+
+  /// At once, while nobody sees it.
+  function lay(what: Pane) {
+    shows = what;
+    both = sliding = false;
+    side.set(PANES.indexOf(what));
+  }
+  function slideTo(what: Pane, ms = 300, ease: Ease = GLIDE) {
+    const goal = PANES.indexOf(what);
+    shows = what;
+    if (side.at === goal && !side.moving) return void (sliding = false);
+    both = sliding = true;
+    side.to(goal, ms, ease, () => (sliding = false));
+  }
 
   function movePanel(up: boolean, quick: boolean) {
     if (up) raised = true;
     const goal = up ? 1 : 0;
     const ms = (up ? 460 : 360) * Math.max(0.35, Math.sqrt(Math.abs(goal - shell.panel.at))) * (quick ? 0.62 : 1);
     shell.panel.to(goal, ms, quick ? OUT : GLIDE, () => {
-      if (!up) raised = false;
+      if (!up) raised = both = false;
     });
     if (up) nav.show("panel");
     else nav.close("panel");
   }
-  function showPanel(what: "queue" | "lyrics") {
-    shows = what;
+  function showPanel(what: Pane) {
+    if (raised) slideTo(what);
+    else lay(what);
     if (!panel) movePanel(true, false);
   }
 
@@ -325,7 +403,7 @@
     if (near || open) return;
     untrack(() => {
       shell.panel.set(0);
-      raised = false;
+      raised = both = false;
     });
   });
 
@@ -353,7 +431,7 @@
       arrive = null;
       if (now.open) {
         arrive = () => {
-          const to = now.up ? sheet?.querySelector<HTMLElement>(".seg .plate") : lowered ? (raiser ?? close) : close;
+          const to = now.up ? seg?.querySelector<HTMLElement>("[aria-pressed=true]") : lowered ? (raiser ?? close) : close;
           if (adrift() || holder() === from) focusOn(to, ring);
         };
         arrived();
@@ -370,9 +448,10 @@
   }
 
   function zoneOf(start: Element): Zone | null {
-    // What scrolls or is typed in has the finger to itself.
-    if (start.closest(".scroller, input")) return null;
-    if (panel) return "parked";
+    // What is typed in or carries a row has the finger to itself.
+    if (start.closest("input, .handle")) return null;
+    if (panel && start.closest(".panel")) return "list";
+    if (panel) return start.closest(".low") ? "listKeys" : "parked";
     if (start.closest(".seek")) return "seek";
     if (start.closest(".next")) return "next";
     return "cover";
@@ -454,9 +533,15 @@
         shell.panel.stop();
         opened = shell.panel.at;
         if (!raised) {
-          shows = "queue";
+          lay("queue");
           raised = true;
         }
+      } else if (mode === "pane") {
+        side.stop();
+        opened = side.at;
+        both = sliding = true;
+        // Its first frame already has the other one beside it.
+        flushSync();
       } else if (mode === "skip") {
         record?.grab();
         shell.slid.stop();
@@ -470,6 +555,10 @@
         shell.player.set(clamp(opened - finger.dy / (base + bottom(width, { away: shell.away.at }).glass.y)));
       } else if (mode === "panel") {
         shell.panel.set(clamp(opened - finger.dy / (height * PANEL_TRAVEL)));
+      } else if (mode === "pane") {
+        const to = opened - finger.dx / (sheet?.clientWidth || width);
+        // Beyond either of them it only gives a little.
+        side.set(clamp(to) + (to - clamp(to)) * 0.2);
       } else if (mode === "skip") {
         shell.slid.set(opened + finger.dx);
       } else if (mode === "volume" && turn) {
@@ -487,7 +576,12 @@
       const quick = Math.abs(speed) >= 0.35;
       if (was === "player") onsettle(!lifted || endsOpen(shell.player.at, speed), quick);
       else if (was === "panel") movePanel(lifted ? endsOpen(shell.panel.at, speed) : opened > 0.5, quick);
-      else if (was === "volume") {
+      else if (was === "pane") {
+        const wide = sheet?.clientWidth || shell.room.width;
+        const way = lifted ? swiped(tabRule(wide), finger.dx, finger.speed("x", time)) : 0;
+        const to = clamp(PANES.indexOf(shows) - way);
+        slideTo(PANES[to], Math.max(140, 300 * Math.sqrt(Math.abs(to - side.at))), OUT);
+      } else if (was === "volume") {
         turn = null;
         volume.set(level);
         volume.show(1000);
@@ -721,32 +815,45 @@
         </button>
       </div>
 
-      <div class="panel" bind:this={sheet} inert={!panel}>
-        <div class="bar">
-          <div class="seg well" role="group" aria-label={t("player.panel")}>
-            <button class:plate={shows === "queue"} aria-pressed={shows === "queue"} onclick={() => (shows = "queue")}>{t("tab.queue")}</button>
-            <button class:plate={shows === "lyrics"} aria-pressed={shows === "lyrics"} onclick={() => (shows = "lyrics")}>{t("np.lyrics")}</button>
-          </div>
-          {#if shows === "queue"}
-            <span class="tools">
-              <button class="icon-btn" aria-label={t("queue.showCurrent")} onclick={() => queue?.showCurrent()}>
-                <Icon name="circle-dot" size={20} />
-              </button>
-              <button
-                class="icon-btn"
-                aria-label={t("queue.more")}
-                disabled={!playback?.queueLen}
-                onclick={() => actions.openQueue((playback?.currentIndex ?? -1) + 1 < (playback?.queueLen ?? 0))}
-              >
-                <Icon name="ellipsis" size={20} />
-              </button>
-            </span>
-          {/if}
+      <!-- What chooses between the two comes first for a keyboard, and lies at the bottom, where the thumb is. -->
+      <div class="low" bind:this={low} inert={!panel}>
+        <div class="seg glass" bind:this={seg} role="group" aria-label={t("player.panel")}>
+          <i class="plate" bind:this={plate}></i>
+          <button aria-pressed={shows === "queue"} onclick={() => slideTo("queue")}>{t("tab.queue")}</button>
+          <button aria-pressed={shows === "lyrics"} onclick={() => slideTo("lyrics")}>{t("np.lyrics")}</button>
         </div>
-        <div class="inside">
-          {#if raised}
-            {#if shows === "queue"}<QueuePanel bind:this={queue} />{:else}<Lyrics track={current} />{/if}
-          {/if}
+        {#if shows === "queue" || sliding}
+          <div class="tools glass" bind:this={tools} inert={shows !== "queue"}>
+            <button
+              class="icon-btn"
+              aria-label={t("queue.more")}
+              disabled={!playback?.queueLen}
+              onclick={() => actions.openQueue((playback?.currentIndex ?? -1) + 1 < (playback?.queueLen ?? 0))}
+            >
+              <Icon name="ellipsis" size={22} />
+            </button>
+            <button class="icon-btn" aria-label={t("queue.showCurrent")} onclick={() => queue?.showCurrent()}>
+              <Icon name="circle-dot" size={21} />
+            </button>
+          </div>
+        {:else if !follows}
+          <button class="key follow" onclick={() => (follows = true)}>
+            <Icon name="audio-lines" size={18} />
+            {t("lyrics.follow")}
+          </button>
+        {/if}
+      </div>
+
+      <div class="panel" bind:this={sheet} inert={!panel}>
+        <div class="panes" bind:this={panes}>
+          <div class="one" class:off={shows !== "queue" && !sliding} inert={shows !== "queue"}>
+            {#if raised && (shows === "queue" || both)}<QueuePanel bind:this={queue} />{/if}
+          </div>
+          <div class="one" class:off={shows !== "lyrics" && !sliding} inert={shows !== "lyrics"}>
+            {#if raised && (shows === "lyrics" || both)}
+              <Lyrics track={current} seen={shows === "lyrics" || sliding} bind:follows />
+            {/if}
+          </div>
         </div>
       </div>
     {/if}
@@ -785,6 +892,9 @@
   .pane:global(.moving) .face > * {
     will-change: opacity, transform;
   }
+  .pane:global(.moving) > .low {
+    will-change: transform;
+  }
   .ground {
     position: absolute;
     inset: 0;
@@ -792,7 +902,8 @@
   header,
   .face,
   .parked,
-  .panel {
+  .panel,
+  .low {
     --over: env(safe-area-inset-top);
     position: absolute;
     left: 0;
@@ -1148,23 +1259,118 @@
   .panel {
     top: calc(124px + 68px * var(--large, 0) + var(--over));
     bottom: 0;
+    /* What the keys over the lists' lower end take (measured). */
+    --keys: calc(64px + env(safe-area-inset-bottom));
+    visibility: hidden;
+    overflow: clip;
+  }
+  .panes {
     display: flex;
-    flex-direction: column;
+    width: 200%;
+    height: 100%;
+  }
+  .one {
+    flex: none;
+    width: 50%;
+    height: 100%;
+  }
+  .one.off {
     visibility: hidden;
   }
-  .bar {
+  /* From the right, where the thumb is; what has no room goes up into a second row. */
+  .low {
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-flow: row-reverse wrap-reverse;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px calc(10px + env(safe-area-inset-bottom));
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .low > * {
+    pointer-events: auto;
+  }
+  /* The lists go out under the keys, so that no halves of rows stand between them. A shade that lies still, and no mask:
+     Firefox draws all of a masked list again for every frame of its scrolling, and made half as many of them. */
+  .low::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -46px;
+    bottom: 0;
+    z-index: -1;
+    width: 100vw;
+    translate: -50% 0;
+    background: linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--remote-shade) 94%, transparent) 12px,
+      color-mix(in srgb, var(--remote-shade) 80%, transparent) calc(100% - 66px),
+      color-mix(in srgb, var(--remote-shade) 44%, transparent) calc(100% - 36px),
+      transparent
+    );
+  }
+  .tools,
+  .seg {
+    --fill: var(--remote-glass-words);
+    position: relative;
+    display: flex;
+    flex: none;
+    height: 54px;
+    max-width: 100%;
+    /* With the glass's own edge of 1: 4 on every side of the plate. */
+    padding: 3px;
+    border-radius: 999px;
+  }
+  .seg .plate {
+    position: absolute;
+    left: 0;
+    top: 3px;
+    bottom: 3px;
+    border-radius: 999px;
+  }
+  .seg button {
+    position: relative;
+    min-width: 0;
+    height: 100%;
+    padding: 0 calc(18px - 9px * var(--large, 0));
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--text-soft);
+    transition: color var(--dur-state) var(--ease-enter);
+  }
+  .seg button[aria-pressed="true"] {
+    color: var(--text);
+  }
+  .seg button:focus-visible,
+  .tools .icon-btn:focus-visible {
+    border-radius: 999px;
+    outline-offset: -4px;
+  }
+  .tools {
+    align-items: center;
+  }
+  .tools .icon-btn {
+    width: 46px;
+    height: 46px;
+    color: var(--text);
+  }
+  .follow {
     flex: none;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 4px 8px 8px var(--remote-gutter);
+    gap: 8px;
+    min-height: 54px;
+    padding: 0 18px;
+    border-radius: 999px;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 650;
+    background: linear-gradient(var(--surface-key), var(--surface-key)), var(--remote-glass-solid);
   }
-  .tools {
-    display: flex;
-  }
-  .inside {
-    flex: 1;
-    min-height: 0;
+  .follow :global(svg) {
+    color: var(--accent);
   }
   /* A point at the cover's middle, that the keys are placed from. */
   .over {
@@ -1198,13 +1404,18 @@
     .words {
       padding: 0 12px;
     }
+    /* Two long words, and still the keys beside them. */
+    .seg button {
+      padding: 0 calc(11px - 4px * var(--large, 0));
+    }
   }
   /* A phone on its side: the cover beside the controls. */
   @media (orientation: landscape) and (max-height: 520px) {
     header,
     .face,
     .parked,
-    .panel {
+    .panel,
+    .low {
       max-width: 860px;
     }
     .face {

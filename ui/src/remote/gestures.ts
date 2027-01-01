@@ -88,13 +88,15 @@ export type Zone =
   | "seek"
   /// The tile that shows what comes next.
   | "next"
-  /// The cover parked over the open queue or lyrics.
+  /// What is over the open queue or lyrics: the parked cover with its keys, and the player's top.
   | "parked"
-  | "queueRow"
+  /// The open queue or lyrics, and the keys under them.
+  | "list"
+  | "listKeys"
   | "song"
   | "page";
 
-export type Move = "skip" | "player" | "bottom" | "source" | "panel" | "remove" | "add" | "tab";
+export type Move = "skip" | "player" | "bottom" | "source" | "panel" | "pane" | "add" | "tab";
 
 /// What a move does, or null when it is nobody's (the page scrolls, or nothing happens).
 export function meaning(
@@ -123,8 +125,11 @@ export function meaning(
     case "parked":
       if (sideways) return "skip";
       return down ? "panel" : null;
-    case "queueRow":
-      return sideways && sign < 0 ? "remove" : null;
+    case "list":
+      return sideways ? "pane" : null;
+    case "listKeys":
+      if (sideways) return "pane";
+      return down ? "panel" : null;
     case "song":
       if (sideways && sign > 0) return "add";
       return sideways && now.onTab ? "tab" : null;
@@ -149,10 +154,9 @@ export const SWIPES = {
   cover: { far: 80, quick: 0.45, least: 20 },
   source: { far: 44, quick: 0.4, least: 14 },
   add: { far: 84, quick: 0.5, least: 40 },
-  remove: { far: 110, quick: 0.5, least: 40 },
 } satisfies Record<string, SwipeRule>;
 
-/// Tab to tab goes by the page's width.
+/// Tab to tab, and the queue to the lyrics, go by the page's width.
 export function tabRule(width: number): SwipeRule {
   return { far: width * 0.28, quick: 0.35, least: 24 };
 }
@@ -189,10 +193,10 @@ export function bottomReturns(dy: number, speedY: number): boolean {
 /// The scroll that puts the bottom away.
 export const HIDE_TRAVEL = 120;
 
-/// How much of the bottom has made room (0 to 1) after the page scrolled by `delta`. At the top, at the end
-/// and on a page too short to need it, all of it is there.
+/// How much of the bottom has made room (0 to 1) after the page scrolled by `delta`. At the top and on a page too
+/// short to need it, all of it is there. At the end it stays as it is: only scrolling up brings it back.
 export function bottomAfterScroll(away: number, delta: number, y: number, room: number): number {
-  if (room < 140 || y < 12 || y > room - 20) return 0;
+  if (room < 140 || y < 12) return 0;
   return Math.min(1, Math.max(0, away + delta / HIDE_TRAVEL));
 }
 

@@ -218,7 +218,9 @@ describe("what comes next", () => {
     expect(document.querySelector<HTMLElement>(".face")!.inert).toBe(true);
     await fireEvent.click(button("Lyrics"));
     await screen.findByText("No lyrics for this track.");
-    expect(screen.queryByRole("button", { name: "Remove Song 3" })).toBeNull();
+    // The queue stays where it was beside them, and nobody gets there.
+    expect(button("Remove Song 3").closest<HTMLElement>(".one")!.inert).toBe(true);
+    expect(screen.queryByRole("button", { name: "More for the queue" })).toBeNull();
     await fireEvent.click(button("Back to the cover"));
     await waitFor(() => expect(shell.panel.at).toBe(0));
     expect(nav.has("player")).toBe(true);
@@ -233,6 +235,53 @@ describe("what comes next", () => {
     stroke(".parked", [[100, 90], [100, 160], [100, 600]]);
     await waitFor(() => expect(nav.has("panel")).toBe(false));
     expect(nav.has("player")).toBe(true);
+  });
+
+  /// A finger along what `selector` finds, on a screen of 384.
+  const along = (selector: string, dx: number, every = 40) =>
+    stroke(selector, [[200, 500], [200 + dx / 4, 500], [200 + dx / 2, 502], [200 + dx, 503]], { every });
+  const chosen = () => document.querySelector('.seg [aria-pressed="true"]')!.textContent;
+
+  it("gives way to the lyrics with a finger to the left, and is back with one to the right", async () => {
+    const { api, nav } = openPlayer();
+    await fireEvent.click(tile());
+    await screen.findByRole("button", { name: "Remove Song 3" });
+    expect(api.getLyrics).not.toHaveBeenCalled();
+    along(".list .row .main", -200);
+    await screen.findByText("No lyrics for this track.");
+    expect(chosen()).toBe("Lyrics");
+    expect(document.querySelector<HTMLElement>(".panes")!.style.transform).toBe("translateX(-50.000%)");
+    // There is nothing further that way.
+    along(".lyrics", -200);
+    expect(chosen()).toBe("Lyrics");
+    along(".lyrics", 200);
+    await waitFor(() => expect(chosen()).toBe("Queue"));
+    expect(document.querySelector<HTMLElement>(".panes")!.style.transform).toBe("");
+    expect(api.getLyrics).toHaveBeenCalledOnce();
+    // The keys under them lead there too, and down with them.
+    along(".seg", -200);
+    await waitFor(() => expect(chosen()).toBe("Lyrics"));
+    stroke(".seg", [[200, 700], [200, 740], [200, 790]]);
+    await waitFor(() => expect(nav.has("panel")).toBe(false));
+    expect(api.next).not.toHaveBeenCalled();
+    expect(api.queueJump).not.toHaveBeenCalled();
+  });
+
+  it("stays when the finger goes a little way, up or down, or along a row's handle", async () => {
+    const { api } = openPlayer();
+    Object.assign(HTMLElement.prototype, { setPointerCapture() {} });
+    await fireEvent.click(tile());
+    await screen.findByRole("button", { name: "Remove Song 3" });
+    along(".list .row", -60, 200);
+    stroke(".list .row", [[200, 500], [200, 440], [180, 300]]);
+    along(".list .handle", -200);
+    await settled();
+    expect(chosen()).toBe("Queue");
+    expect(document.querySelector<HTMLElement>(".panes")!.style.transform).toBe("");
+    // Over the list the same finger goes to another song.
+    along(".parked", 200);
+    expect(api.next).toHaveBeenCalledOnce();
+    expect(chosen()).toBe("Queue");
   });
 
   it("is cleared only after a question, and what plays goes on", async () => {
@@ -276,6 +325,11 @@ describe("the lyrics", () => {
     return opened;
   }
   const sung = () => document.querySelector(".lyrics [aria-current]")?.textContent?.trim();
+  async function scrollLyrics(dx = 4, dy = -40) {
+    const box = document.querySelector(".lyrics")!;
+    await fireEvent.touchStart(box, { touches: [{ clientX: 200, clientY: 400 }] });
+    await fireEvent.touchMove(box, { touches: [{ clientX: 200 + dx, clientY: 400 + dy }] });
+  }
 
   it("mark the line that is sung, and a tap on another goes there", async () => {
     const { api } = await open(timed);
@@ -301,15 +355,38 @@ describe("the lyrics", () => {
   it("stop following when they are scrolled, until the key is tapped", async () => {
     await open(timed);
     expect(screen.queryByRole("button", { name: "Follow the song" })).toBeNull();
-    await fireEvent.touchMove(document.querySelector(".lyrics .scroller")!);
+    await scrollLyrics();
     await fireEvent.click(button("Follow the song"));
     expect(screen.queryByRole("button", { name: "Follow the song" })).toBeNull();
+  });
+
+  it("go on following when the finger only goes to the queue", async () => {
+    await open(timed);
+    await scrollLyrics(-60, 20);
+    expect(screen.queryByRole("button", { name: "Follow the song" })).toBeNull();
+  });
+
+  it("are asked for again only for another song, and not while the queue shows", async () => {
+    const { api, store } = await open(timed);
+    const to = (id: number) =>
+      store.applyState(playing({ current: { trackId: `tidal:${id}`, title: `Song ${id}`, artist: "A", album: "B", cover: null, durationSecs: 200 }, currentIndex: id - 1 }), false);
+    await fireEvent.click(button("Queue"));
+    await fireEvent.click(button("Lyrics"));
+    await settled();
+    expect(api.getLyrics).toHaveBeenCalledOnce();
+    await fireEvent.click(button("Queue"));
+    to(3);
+    await settled();
+    expect(api.getLyrics).toHaveBeenCalledOnce();
+    await fireEvent.click(button("Lyrics"));
+    await settled();
+    expect(sent(api.getLyrics)).toEqual(["tidal:2", "tidal:3"]);
   });
 
   it("are only text without times", async () => {
     await open({ ...timed, synced: false, lines: timed.lines.map((line) => ({ ...line, time_ms: null })) });
     expect(screen.queryByRole("button", { name: "Second line" })).toBeNull();
-    await fireEvent.touchMove(document.querySelector(".lyrics .scroller")!);
+    await scrollLyrics();
     expect(screen.queryByRole("button", { name: "Follow the song" })).toBeNull();
   });
 });

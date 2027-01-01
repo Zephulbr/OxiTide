@@ -11,7 +11,7 @@
   import { untrack } from "svelte";
   import type { TrackRef } from "../../lib/api";
 
-  /// The queue in the player (RM2-D21), in a box that scrolls by itself. The keys for it are in the bar above.
+  /// The queue in the player (RM2-D21), in a box that scrolls by itself. The keys for it lie over its lower end.
   const { store, api, actions } = useRemote();
 
   const ROW = $derived(64 + Math.round(22 * (textSize.times - 1)));
@@ -169,7 +169,9 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
-    padding: 0 var(--remote-gutter) calc(24px + env(safe-area-inset-bottom));
+    padding: 0 var(--remote-gutter) calc(var(--keys) + 20px);
+    /* What the focus moves to must not end up behind the keys. */
+    scroll-padding-bottom: calc(var(--keys) + 14px);
   }
   .count {
     margin: 2px 0 6px;
@@ -241,6 +243,10 @@
   }
   .current .title {
     color: var(--accent);
+  }
+  /* The wash takes some of the small text's strength. */
+  .current .muted {
+    color: color-mix(in srgb, var(--text) 50%, var(--text-muted));
   }
   /* Played rows fade back, as in the desktop queue. */
   .played .cover,

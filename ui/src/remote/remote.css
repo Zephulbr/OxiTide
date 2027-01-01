@@ -20,6 +20,8 @@
   --remote-glass-thin: color-mix(in srgb, var(--accent) 6%, rgba(23, 18, 14, 0.36));
   /* The search and a page's keys: a word or two on them. */
   --remote-glass-bar: color-mix(in srgb, var(--accent) 9%, rgba(23, 18, 14, 0.46));
+  /* The queue and the lyrics: two words right on the glass, one of them on a light plate. */
+  --remote-glass-words: color-mix(in srgb, var(--accent) 9%, rgba(23, 18, 14, 0.75));
   /* Without blur nothing may show through. */
   --remote-glass-solid: color-mix(in srgb, var(--accent) 9%, var(--bg));
   /* The light on it, from above. */
@@ -35,10 +37,16 @@
   --remote-dim: color-mix(in srgb, var(--bg) 60%, transparent);
   /* The queue's playing row, the songs before it, and the lyrics' lines beside the sung one. */
   --remote-now: var(--surface-2);
-  --remote-past: 0.6;
+  --remote-past: 0.63;
   --remote-unsung: 0.43;
   /* Under a well that lies in the glass: the chosen word in it has a light plate. */
   --remote-well: rgb(0 0 0 / 0.27);
+  /* A well with two choices, its edge, and the plate under the one that is chosen. */
+  --remote-choice: var(--well-deep);
+  --remote-choice-edge: inset 0 1px 3px var(--inset-deep), inset 0 0 0 1px var(--line), 0 1px 0 var(--lip);
+  --remote-plate: color-mix(in srgb, var(--accent) 16%, transparent);
+  --remote-plate-fill: var(--surface-raised);
+  --remote-plate-lift: var(--shadow-raised);
   /* The two looks, in the pictures to choose them by. */
   --remote-dark: #17120e;
   --remote-light: #f6f1ea;
@@ -65,6 +73,7 @@
   --remote-glass: color-mix(in srgb, var(--accent) 6%, rgba(252, 249, 244, 0.2));
   --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, rgba(252, 249, 244, 0.08));
   --remote-glass-bar: color-mix(in srgb, var(--accent) 8%, rgba(252, 249, 244, 0.14));
+  --remote-glass-words: var(--remote-glass);
   --remote-glass-solid: color-mix(in srgb, var(--accent) 5%, rgb(252, 249, 244));
   --remote-spark: rgba(255, 255, 255, 0.85);
   --remote-sheen: rgba(255, 255, 255, 0.5);
@@ -78,6 +87,13 @@
   --remote-past: 0.76;
   --remote-unsung: 0.62;
   --remote-well: transparent;
+  /* A light lip under the well and a shadow that falls down from the plate make the room under the plate look twice
+     that above it: here both are the same all round. And the plate is lighter than its well, or it looks sunk. */
+  --remote-choice: rgba(255, 253, 249, 0.44);
+  --remote-choice-edge: inset 0 0 0 1px rgb(42 33 26 / 0.12), inset 0 0 3px rgb(42 33 26 / 0.12);
+  --remote-plate: color-mix(in srgb, var(--accent) 5%, transparent);
+  --remote-plate-fill: rgba(255, 255, 255, 0.86);
+  --remote-plate-lift: 0 0 0 0.5px rgb(42 33 26 / 0.14), 0 0 5px rgb(42 33 26 / 0.24);
   /* Thinner than the desktop's, whose text lies on panels. So what the PC worked out to be readable there, the accent
      and the quality's colour, is a shade darker here, and so is the small grey text. */
   --scrim-top: rgba(246, 241, 234, 0.7);
@@ -303,11 +319,14 @@ h3 {
     0 1px 0 var(--lip);
 }
 
+.well:not(input) {
+  background: var(--remote-choice);
+  box-shadow: var(--remote-choice-edge);
+}
+
 .plate {
-  background:
-    linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
-    var(--surface-raised);
-  box-shadow: var(--shadow-raised);
+  background: linear-gradient(var(--remote-plate), var(--remote-plate)), var(--remote-plate-fill);
+  box-shadow: var(--remote-plate-lift);
 }
 
 /* A contrast theme drops every gradient and shadow (`styles/forced-colors.css`): the glass needs a plain colour, keys
@@ -338,43 +357,8 @@ h3 {
 
 @media (forced-colors: none) {
   .glass .well {
-    background: linear-gradient(var(--remote-well), var(--remote-well)), var(--well-deep);
+    background: linear-gradient(var(--remote-well), var(--remote-well)), var(--remote-choice);
   }
-}
-
-/* Two or three choices side by side. */
-.seg {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 999px;
-}
-
-.seg button {
-  position: relative;
-  height: 38px;
-  padding: 0 calc(18px - 9px * var(--large, 0));
-  border-radius: 999px;
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--text-muted);
-}
-
-/* Two long words, and still the keys beside them. */
-@media (max-width: 339px) {
-  .seg button {
-    padding: 0 calc(11px - 4px * var(--large, 0));
-  }
-}
-
-/* The finger gets 44. */
-.seg button::after {
-  content: "";
-  position: absolute;
-  inset: -3px 0;
-}
-
-.seg button.plate {
-  color: var(--text);
 }
 
 /* A row of choices that scrolls by itself. */

@@ -138,7 +138,7 @@ describe("the bottom while the page scrolls", () => {
     expect(at.away.at).toBe(1);
   });
 
-  it("is all there on another page, at the end of one, and on a short one", () => {
+  it("is all there on another page, and on a short one", () => {
     const at = shell();
     at.scrolled(500, LONG);
     run(800);
@@ -148,11 +148,37 @@ describe("the bottom while the page scrolls", () => {
     at.scrolled(3000, LONG);
     expect(at.away.goal).toBe(0);
     at.scrolled(3500, LONG);
-    at.scrolled(LONG, LONG);
-    run(800);
-    expect(at.away.at).toBe(0);
+    expect(at.away.goal).toBe(1);
     at.scrolled(100, 130);
     expect(at.away.goal).toBe(0);
+  });
+
+  it("stays away at the end of a page, and comes back once it is scrolled up", () => {
+    const at = shell();
+    at.scrolled(4700, LONG);
+    at.scrolled(LONG, LONG);
+    run(800);
+    expect(at.away.at).toBe(1);
+    // Past the end and back, as Safari's pages go.
+    for (const y of [LONG + 60, LONG + 90, LONG + 30, LONG]) at.scrolled(y, LONG);
+    run(800);
+    expect(at.away.at).toBe(1);
+    at.scrolled(LONG - 50, LONG);
+    run(800);
+    expect(at.away.at).toBe(0);
+  });
+
+  it("does not take it for scrolling up when the end comes to meet the page", () => {
+    const at = shell();
+    at.scrolled(LONG, LONG);
+    run(800);
+    // The address bar goes: the screen is 56 higher, and the page that much less to scroll.
+    at.scrolled(LONG - 56, LONG - 56);
+    run(800);
+    expect(at.away.at).toBe(1);
+    at.scrolled(LONG - 106, LONG - 56);
+    run(800);
+    expect(at.away.at).toBe(0);
   });
 
   it("does not move while someone types, the player is open or nothing plays", () => {

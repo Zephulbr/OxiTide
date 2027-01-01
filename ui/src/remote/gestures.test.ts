@@ -93,9 +93,17 @@ describe("what a move does", () => {
     expect(meaning("song", "x", 1, tab)).toBe("add");
     expect(meaning("song", "x", -1, tab)).toBe("tab");
     expect(meaning("page", "x", 1, tab)).toBe("tab");
-    expect(meaning("queueRow", "x", -1, tab)).toBe("remove");
-    expect(meaning("queueRow", "x", 1, tab)).toBeNull();
     expect(meaning("search", "x", -1, tab)).toBe("source");
+  });
+
+  it("goes between the queue and the lyrics in them, and to another song over them", () => {
+    for (const sign of [1, -1] as const) {
+      expect(meaning("list", "x", sign, tab)).toBe("pane");
+      expect(meaning("listKeys", "x", sign, tab)).toBe("pane");
+      expect(meaning("parked", "x", sign, tab)).toBe("skip");
+    }
+    expect(meaning("listKeys", "y", 1, tab)).toBe("panel");
+    expect(meaning("listKeys", "y", -1, tab)).toBeNull();
   });
 
   it("changes tabs on the tabs' own pages only", () => {
@@ -105,7 +113,7 @@ describe("what a move does", () => {
   });
 
   it("leaves up and down to the page", () => {
-    for (const zone of ["search", "queueRow", "song", "page"] as const) {
+    for (const zone of ["search", "list", "song", "page"] as const) {
       expect(meaning(zone, "y", 1, lone)).toBeNull();
       expect(meaning(zone, "y", -1, lone)).toBeNull();
     }
@@ -167,10 +175,14 @@ describe("the player and the bottom", () => {
     expect(bottomAfterScroll(1, -30, 600, 4000)).toBe(0.75);
   });
 
-  it("is all there at the top, at the end and on a short page", () => {
+  it("is all there at the top and on a short page", () => {
     expect(bottomAfterScroll(1, 1, 11, 4000)).toBe(0);
-    expect(bottomAfterScroll(1, 5, 3981, 4000)).toBe(0);
     expect(bottomAfterScroll(0, 100, 100, 139)).toBe(0);
+  });
+
+  it("stays as it is at the end, until the page goes up again", () => {
+    expect(bottomAfterScroll(1, 5, 4000, 4000)).toBe(1);
+    expect(bottomAfterScroll(1, -30, 3970, 4000)).toBe(0.75);
   });
 
   it("settles the way it was going", () => {

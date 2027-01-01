@@ -152,6 +152,8 @@ export class Shell {
   /// Where the player has its big cover, and the small one over the queue.
   deck: Spot = { x: 0, y: 0, size: 0 };
   parked: Spot = { x: 0, y: 0, size: 0 };
+  /// How far up the keys under the queue and the lyrics go (px, over the screen's safe edge).
+  low = 64;
   /// Nothing plays, so there is no cover that could stay: the tabs stay instead.
   empty = true;
   /// A text box has the keyboard.
@@ -159,6 +161,8 @@ export class Shell {
 
   private touching = false;
   private seen = 0;
+  /// How far the page could be scrolled then.
+  private end = 0;
   /// Where the finger's scrolling has it; `away` follows a little behind.
   private pushed = 0;
   private lastDelta = 0;
@@ -195,17 +199,24 @@ export class Shell {
 
   /// The page scrolled to `y`, of `room` in all.
   scrolled(y: number, room: number) {
-    const delta = y - this.seen;
-    this.seen = y;
-    if (!delta || this.typing || this.empty || this.player.goal > 0) return;
-    this.lastDelta = delta;
-    this.hide(bottomAfterScroll(this.pushed, delta, y, room));
+    // Past an end and back (Safari's bounce) is no scrolling.
+    const end = Math.max(0, room);
+    const at = Math.min(end, Math.max(0, y));
+    const from = this.seen;
+    // Nor is an end that came up to where the page was, because the address bar went or a list got shorter.
+    const met = end < this.end && at === end && at < from;
+    this.seen = at;
+    this.end = end;
+    if (at === from || this.typing || this.empty || this.player.goal > 0) return;
+    if (!met) this.lastDelta = at - from;
+    this.hide(bottomAfterScroll(this.pushed, met ? 0 : at - from, at, end));
     this.settleSoon();
   }
 
   /// Another page is there, at `y`. That is no scrolling, and it starts with all of the bottom.
   arrived(y: number) {
     this.seen = y;
+    this.end = 0;
     if (!this.typing) this.hide(0);
   }
 
