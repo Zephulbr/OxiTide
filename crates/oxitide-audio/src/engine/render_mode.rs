@@ -492,6 +492,19 @@ impl Engine {
         }
         Ok(applied)
     }
+
+    /// Edit the queue outside an `EngineCmd`; while casting the renderer is
+    /// given the result. Holding the render lock keeps a cast from starting or
+    /// ending half-way through.
+    pub(super) fn edit_queue<T>(&self, edit: impl FnOnce(&mut Queue) -> T) -> T {
+        let mut render = self.inner.render.lock().unwrap();
+        let mut q = self.inner.queue.lock().unwrap();
+        let out = edit(&mut q);
+        if let Some(state) = render.as_mut() {
+            state.sync_queue(&q);
+        }
+        out
+    }
 }
 
 /// One command in renderer mode; returns the queue's context afterwards.

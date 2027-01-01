@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use oxitide_core::refs::lenient;
@@ -511,6 +512,28 @@ impl Queue {
         true
     }
 
+    /// Drop every track in `ids` but the current one, in one edit (the content
+    /// filters). Returns whether anything was dropped.
+    pub fn remove_tracks(&mut self, ids: &HashSet<TrackRef>) -> bool {
+        let current = self.current;
+        let drops: Vec<bool> = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| Some(index) != current && ids.contains(&item.track_id))
+            .collect();
+        if !drops.contains(&true) {
+            return false;
+        }
+        let dropped_before = |end: usize| drops.iter().take(end).filter(|drop| **drop).count();
+        self.current = current.map(|cur| cur - dropped_before(cur));
+        self.added_end = self.added_end.map(|end| end - dropped_before(end));
+        let mut drop = drops.iter();
+        self.items_mut().retain(|_| drop.next() != Some(&true));
+        self.settle_added();
+        true
+    }
+
     pub fn clear(&mut self) {
         self.replace_items(Vec::new());
         self.context += 1;
@@ -863,6 +886,31 @@ mod tests {
         let mut q = Queue::default();
         q.play_context((1..=n).map(item).collect(), 0);
         q
+    }
+
+    #[test]
+    fn remove_tracks_keeps_the_current_track_and_the_added_run() {
+        let mut q = queue(6);
+        q.next();
+        q.next();
+        q.push(vec![item(7), item(8)]);
+        // 1 2 [3] 7 8 4 5 6
+        let context = q.context();
+        assert!(q.remove_tracks(&HashSet::from([1, 3, 7, 5].map(tid))));
+        let ids = |q: &Queue| {
+            let id = |i: &QueueItem| i.track_id.tidal_id().unwrap();
+            q.items().iter().map(id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&q), vec![2, 3, 8, 4, 6]);
+        assert_eq!(q.current().map(|i| i.track_id.clone()), Some(tid(3)));
+        assert_eq!(q.context(), context, "the rest of the list may still join");
+        // The next added track still lands after the one left of the run.
+        q.push(vec![item(9)]);
+        assert_eq!(ids(&q), vec![2, 3, 8, 9, 4, 6]);
+
+        let rev = q.rev();
+        assert!(!q.remove_tracks(&HashSet::from([3, 100].map(tid))));
+        assert_eq!(q.rev(), rev, "nothing dropped, nothing changed");
     }
 
     #[test]

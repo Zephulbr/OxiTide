@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import { api, trackToQueueItem, type QueueItem } from "./api";
+import { api, trackToQueueItem, type QueueItem, type Track } from "./api";
 import { copyText } from "./clipboard";
 import { loadTracks } from "./collectionTracks";
 import { errorMessage } from "./errors";
@@ -57,9 +57,12 @@ export interface CardDeps {
 /// cards stay self-contained (no per-view wiring).
 export function createCardActions({ nav, toasts, favorites, playlistActions }: CardDeps): CardActions {
 
-  /// The collection's playable tracks as queue items and the refs its play
-  /// source credits, or null after telling the user why not.
-  async function playable(target: CardTarget): Promise<Playable | null> {
+  /// The collection's tracks that `filter` keeps, as queue items and the refs
+  /// its play source credits, or null after telling the user why not.
+  async function playable(
+    target: CardTarget,
+    filter: (tracks: Track[]) => Promise<Track[]>,
+  ): Promise<Playable | null> {
     try {
       if (target.kind === "album" && tidalId(target.id) === null) {
         // A library album: its tracks come from the library, and a track on a
@@ -71,14 +74,14 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
         }
         return { items: rows.map(rowToQueueItem), refs: rows.map((row) => row.track) };
       }
-      const prepared = await trackFlags.filterPlayable(await loadTracks(target), 0);
-      if (!prepared) {
+      const tracks = await filter(await loadTracks(target));
+      if (tracks.length === 0) {
         toasts.show(t("queue.dropHidden"), { severity: "info" });
         return null;
       }
       return {
-        items: prepared.items.map(trackToQueueItem),
-        refs: prepared.items.map((track) => tidalDtoRef(track.id)),
+        items: tracks.map(trackToQueueItem),
+        refs: tracks.map((track) => tidalDtoRef(track.id)),
       };
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
@@ -87,7 +90,10 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
   }
 
   async function play(target: CardTarget, shuffle = false) {
-    const prepared = await playable(target);
+    const prepared = await playable(
+      target,
+      async (list) => (await trackFlags.filterPlayable(list, 0))?.items ?? [],
+    );
     if (!prepared) return;
     playSource.set(cardPlayFrom(target), prepared.refs);
     try {
@@ -98,7 +104,7 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
   }
 
   async function queue(target: CardTarget, title: string, next: boolean) {
-    const prepared = await playable(target);
+    const prepared = await playable(target, trackFlags.filterQueued);
     if (!prepared) return;
     const items = prepared.items;
     try {

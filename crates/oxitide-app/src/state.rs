@@ -70,6 +70,8 @@ pub struct AppState {
     /// until that thread has tried; a file that cannot be opened is `Failed`, and
     /// nothing is written to it.
     pub library: Mutex<LibraryStatus>,
+    /// The background check of the playing queue against the content filters.
+    filter_sweep: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// System tray handle; `None` when the tray could not be created.
     pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
     /// The tray menu's items, relabelled when the shell language changes.
@@ -372,6 +374,15 @@ impl AppState {
         self.library_notice_dismissed.load(Ordering::SeqCst)
     }
 
+    /// Replace the queue check (`None` only stops it): one at a time, for the
+    /// newest play.
+    pub fn set_filter_sweep(&self, sweep: Option<tauri::async_runtime::JoinHandle<()>>) {
+        let old = std::mem::replace(&mut *self.filter_sweep.lock().unwrap(), sweep);
+        if let Some(old) = old {
+            old.abort();
+        }
+    }
+
     pub fn album_dates(&self) -> Arc<crate::album_dates::AlbumDatesStore> {
         self.album_dates
             .get_or_init(|| {
@@ -586,6 +597,8 @@ impl AppState {
     /// The engine, its queue, the media sessions and the other sources stay. What
     /// happens to the queue is decided by `commands::auth_logout`.
     pub fn logout(&self) {
+        // The check asks TIDAL with the login that ends here.
+        self.set_filter_sweep(None);
         *self.client.write().unwrap() = None;
         let changed = self.sources.tidal_signed_out();
         self.invites.clear();
@@ -974,6 +987,23 @@ mod tests {
         assert_eq!(
             state.sources.info("tidal").unwrap().state,
             oxitide_core::SourceState::SignedOut
+        );
+    }
+
+    /// The player outlives a sign-out, so nothing else would end the check.
+    #[tokio::test]
+    async fn signing_out_stops_the_queue_check() {
+        let state = AppState::default();
+        let (running, stopped) = tokio::sync::oneshot::channel::<()>();
+        state.set_filter_sweep(Some(tauri::async_runtime::spawn(async move {
+            let _running = running;
+            std::future::pending::<()>().await;
+        })));
+        state.logout();
+        let ended = tokio::time::timeout(Duration::from_secs(10), stopped).await;
+        assert!(
+            ended.is_ok(),
+            "the check went on after its login was signed out"
         );
     }
 

@@ -70,12 +70,19 @@ describe("filterPlayable", () => {
     vi.mocked(api.getTrackFlags).mockResolvedValue([]);
     const store = createTrackFlags();
     store.setContentFlags(true, true);
-    const result = await store.filterPlayable(
-      [{ track_id: "local:f3k9a", explicit: undefined }, track(2)],
-      0,
-    );
-    expect(result?.items.map((t) => t.track_id)).toEqual(["local:f3k9a", "tidal:2"]);
-    expect(api.getTrackFlags).toHaveBeenCalledWith([2]);
+    const mixed = [track(1), { track_id: "local:f3k9a" as TrackRef, explicit: undefined }, track(2)];
+    const result = await store.filterPlayable(mixed, 0);
+    expect(result?.items.map((t) => t.track_id)).toEqual(["tidal:1", "local:f3k9a", "tidal:2"]);
+    expect(api.getTrackFlags).toHaveBeenCalledWith([1, 2]);
+  });
+
+  it("starts from a local file without asking TIDAL first", async () => {
+    vi.mocked(api.getTrackFlags).mockReturnValue(new Promise(() => {}));
+    const store = createTrackFlags();
+    store.setContentFlags(false, true);
+    const mixed = [{ track_id: "local:f3k9a" as TrackRef, explicit: undefined }, track(2)];
+    expect((await store.filterPlayable(mixed, 0))?.items).toHaveLength(2);
+    expect(api.getTrackFlags).not.toHaveBeenCalled();
   });
 
   it("returns null when everything is filtered", async () => {
@@ -84,12 +91,92 @@ describe("filterPlayable", () => {
     expect(await store.filterPlayable([track(1, true)], 0)).toBeNull();
   });
 
+  describe("a play waits only for the song it starts with (issue #136)", () => {
+    const unblocked = (ids: number[]) => ids.map((id) => ({ track_id: id, explicit: false, ai: false }));
+    const longList = Array.from({ length: 1000 }, (_, i) => track(i + 1));
+
+    it("does not look the whole list up first", async () => {
+      vi.mocked(api.getTrackFlags).mockImplementation(async (ids) => unblocked(ids));
+      const store = createTrackFlags();
+      store.setContentFlags(false, true);
+      const result = await store.filterPlayable(longList, 500);
+      expect(result?.items).toHaveLength(1000);
+      expect(result?.start).toBe(500);
+      const asked = vi.mocked(api.getTrackFlags).mock.calls.flatMap(([ids]) => ids);
+      expect(asked).toEqual(Array.from({ length: 20 }, (_, i) => 501 + i));
+    });
+
+    it("does not wait for another list's lookup when its song is known", async () => {
+      const store = createTrackFlags();
+      store.setContentFlags(false, true);
+      vi.mocked(api.getTrackFlags).mockImplementation(async (ids) => unblocked(ids));
+      await store.ensure(["tidal:1"]);
+      vi.mocked(api.getTrackFlags).mockReturnValue(new Promise(() => {}));
+      void store.ensure(["tidal:2", "tidal:3"]);
+      expect((await store.filterPlayable([track(1)], 0))?.start).toBe(0);
+    }, 1000);
+
+    it("plays without the answer when TIDAL is slow", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.mocked(api.getTrackFlags).mockReturnValue(new Promise(() => {}));
+        const store = createTrackFlags();
+        store.setContentFlags(false, true);
+        let result: unknown = "waiting";
+        void store.filterPlayable([track(1), track(2)], 0).then((r) => (result = r?.items.length));
+        await vi.advanceTimersByTimeAsync(900);
+        expect(result).toBe("waiting");
+        await vi.advanceTimersByTimeAsync(200);
+        expect(result).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("sends plays in the order they were clicked", async () => {
+      const store = createTrackFlags();
+      store.setContentFlags(false, true);
+      vi.mocked(api.getTrackFlags).mockImplementation(async (ids) => unblocked(ids));
+      await store.ensure(["tidal:2"]);
+      let answer = () => {};
+      vi.mocked(api.getTrackFlags).mockImplementation(
+        (ids) => new Promise((resolve) => (answer = () => resolve(unblocked(ids)))),
+      );
+      const sent: number[] = [];
+      // The older play's caller has more to do before it sends its play.
+      const older = store.filterPlayable([track(1)], 0).then(async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve();
+        sent.push(1);
+      });
+      const newer = store.filterPlayable([track(2)], 0).then(() => sent.push(2));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sent).toEqual([]);
+      answer();
+      await Promise.all([older, newer]);
+      expect(sent).toEqual([1, 2]);
+    });
+  });
+
   it("fails open when enrichment rejects", async () => {
     vi.mocked(api.getTrackFlags).mockRejectedValue(new Error("offline"));
     const store = createTrackFlags();
     store.setContentFlags(false, true);
     const result = await store.filterPlayable([track(1), track(2)], 0);
     expect(result?.items.map((t) => t.track_id)).toEqual(["tidal:1", "tidal:2"]);
+  });
+});
+
+describe("filterQueued", () => {
+  it("looks every track up before they join the queue", async () => {
+    vi.mocked(api.getTrackFlags).mockImplementation(async (ids) =>
+      ids.map((id) => ({ track_id: id, explicit: false, ai: id === 30 })),
+    );
+    const store = createTrackFlags();
+    store.setContentFlags(false, true);
+    const kept = await store.filterQueued(Array.from({ length: 40 }, (_, i) => track(i + 1)));
+    expect(kept).toHaveLength(39);
+    expect(kept.some((t) => t.track_id === "tidal:30")).toBe(false);
+    expect(await store.filterQueued([track(30)])).toEqual([]);
   });
 });
 

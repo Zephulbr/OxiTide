@@ -388,12 +388,11 @@
 
   /// Queue a selection, without the rows the content filters hide.
   async function queueMany(tracks: TrackRow[], next: boolean) {
-    const prepared = await trackFlags.filterPlayable(tracks, 0);
-    if (!prepared) {
+    const items = (await trackFlags.filterQueued(tracks)).map(rowToQueueItem);
+    if (items.length === 0) {
       toasts.show(i18n.t("table.selectionHidden"), { severity: "info" });
       return;
     }
-    const items = prepared.items.map(rowToQueueItem);
     const count = items.length;
     try {
       await (next ? api.queuePlayNext(items) : api.queueAdd(items));

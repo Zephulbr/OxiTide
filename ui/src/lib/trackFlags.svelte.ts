@@ -1,6 +1,12 @@
 import { SvelteMap } from "svelte/reactivity";
-import { api } from "./api";
+import { api, type TrackFlag } from "./api";
 import { tidalDtoRef, tidalId, tidalRef, type TrackRef } from "./refs";
+
+/// What a play looks up first: the song it starts with and the ones after it
+/// that fit the same TIDAL request (`TRACK_FLAGS_BATCH` in track_flags.rs).
+const START_WINDOW = 20;
+/// The longest a play waits for that lookup (`START_CHECK` in track_flags.rs).
+const START_CHECK_MS = 1000;
 
 export interface TrackFlagInfo {
   explicit: boolean | null;
@@ -44,10 +50,16 @@ export interface TrackFlagsStore {
   isBlocked(track: TrackLike): boolean;
   blockReasons(track: TrackLike): ("explicit" | "ai")[];
   labels(track: TrackLike): ("explicit" | "ai")[];
+  /// The tracks a play from `start` sends, or null when all are hidden. Waits
+  /// only for the song it starts with: the app checks the rest of the queue
+  /// while it plays (issue #136).
   filterPlayable<T extends TrackLike>(
     tracks: readonly T[],
     start: number,
   ): Promise<Playable<T> | null>;
+  /// The tracks to add to a queue, none when all are hidden. Nothing waits to
+  /// hear them, so every flag is looked up first.
+  filterQueued<T extends TrackLike>(tracks: readonly T[]): Promise<T[]>;
   reset(): void;
 }
 
@@ -78,6 +90,8 @@ export function createTrackFlags(): TrackFlagsStore {
   const flags = new SvelteMap<TrackRef, TrackFlagInfo>();
   const pending = new Set<TrackRef>();
   let flushing: Promise<void> | null = null;
+  /// Settles once every play filtered so far has been sent.
+  let playsSent: Promise<void> = Promise.resolve();
 
   function known(ref: TrackRef): boolean {
     return flags.get(ref)?.fetched === true;
@@ -118,6 +132,27 @@ export function createTrackFlags(): TrackFlagsStore {
     }
   }
 
+  function merge(rows: readonly TrackFlag[]) {
+    for (const row of rows) {
+      const ref = tidalDtoRef(row.track_id);
+      const entry = flags.get(ref);
+      flags.set(ref, {
+        explicit: row.explicit ?? entry?.explicit ?? null,
+        ai: row.ai ?? entry?.ai ?? null,
+        fetched: true,
+      });
+    }
+  }
+
+  /// The ids to ask TIDAL for: another source's track has no flags there.
+  function tidalIds(refs: readonly TrackRef[]): number[] {
+    return refs.map((ref) => tidalId(ref)).filter((id) => id !== null);
+  }
+
+  function refsOf(tracks: readonly TrackLike[]): TrackRef[] {
+    return tracks.map((track) => trackRefOf(track)).filter((ref) => ref !== null);
+  }
+
   async function ensure(refs: readonly TrackRef[]): Promise<void> {
     // Enrich for blocking or for tagging; labels-off and no filter is a no-op.
     if (!blockAi && !showLabels) return;
@@ -133,23 +168,8 @@ export function createTrackFlags(): TrackFlagsStore {
         const batch = [...pending];
         pending.clear();
         try {
-          const ids: number[] = [];
-          for (const ref of batch) {
-            const id = tidalId(ref);
-            if (id !== null) ids.push(id);
-          }
-          if (ids.length > 0) {
-            const rows = await api.getTrackFlags(ids);
-            for (const row of rows) {
-              const ref = tidalDtoRef(row.track_id);
-              const entry = flags.get(ref);
-              flags.set(ref, {
-                explicit: row.explicit ?? entry?.explicit ?? null,
-                ai: row.ai ?? entry?.ai ?? null,
-                fetched: true,
-              });
-            }
-          }
+          const ids = tidalIds(batch);
+          if (ids.length > 0) merge(await api.getTrackFlags(ids));
         } catch {
           // Fail open: unknown flags never block playback.
         } finally {
@@ -186,23 +206,47 @@ export function createTrackFlags(): TrackFlagsStore {
     return reasons;
   }
 
+  /// Its own request, not `ensure`'s: that one may be busy with a long list.
+  async function checkStart(tracks: readonly TrackLike[], start: number): Promise<void> {
+    const unknown = (list: readonly TrackLike[]) => tidalIds(refsOf(list).filter((ref) => !known(ref)));
+    if (unknown(tracks.slice(start, start + 1)).length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, START_CHECK_MS)));
+    const lookup = api
+      .getTrackFlags(unknown(tracks.slice(start, start + START_WINDOW)))
+      .then(merge)
+      .catch(() => {
+        // Fail open: unknown flags never block playback.
+      });
+    await Promise.race([lookup, limit]);
+    clearTimeout(timer);
+  }
+
+  /// `checkStart`, letting plays through in the order they were clicked: a
+  /// slower lookup must not send an older play after a newer one.
+  async function checkInTurn(tracks: readonly TrackLike[], start: number): Promise<void> {
+    const mine = Promise.all([playsSent, checkStart(tracks, start)]);
+    // The next play waits a task longer, for this one's caller to send it.
+    playsSent = mine.then(() => new Promise((resolve) => setTimeout(resolve)));
+    await mine;
+  }
+
   async function filterPlayable<T extends TrackLike>(
     tracks: readonly T[],
     start: number,
   ): Promise<Playable<T> | null> {
     recordTracks(tracks);
-    if (blockAi) {
-      const refs: TrackRef[] = [];
-      for (const track of tracks) {
-        const ref = trackRefOf(track);
-        if (ref !== null) refs.push(ref);
-      }
-      await ensure(refs);
-    }
+    if (blockAi) await checkInTurn(tracks, start);
     const items = tracks.filter((track) => !isBlocked(track));
     if (items.length === 0) return null;
     const kept = items.map((track) => trackRefOf(track));
     return { items, start: remapRefStart(tracks.map((track) => trackRefOf(track)), kept, start) };
+  }
+
+  async function filterQueued<T extends TrackLike>(tracks: readonly T[]): Promise<T[]> {
+    recordTracks(tracks);
+    if (blockAi) await ensure(refsOf(tracks));
+    return tracks.filter((track) => !isBlocked(track));
   }
 
   // The toggles mirror global config, not account state, so they survive a
@@ -232,6 +276,7 @@ export function createTrackFlags(): TrackFlagsStore {
     blockReasons,
     labels,
     filterPlayable,
+    filterQueued,
     reset,
   };
 }
