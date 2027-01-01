@@ -139,7 +139,7 @@ async function run(part, browser, width, height, dir) {
     await walk("the queue", 12);
     await enter(".player .seg button", `document.querySelector(".lyrics")`, 1);
     await walk("the lyrics", 5);
-    check("the lyrics no longer follow the song while keys go through them", await page.eval(`!!document.querySelector(".lyrics .follow")`));
+    check("the lyrics no longer follow the song while keys go through them", await page.eval(`!!document.querySelector(".player .follow")`));
     await enter(".player header .icon-btn", `document.querySelector("[role=dialog]")`, 1);
     await walk("a sheet", 4);
   }
@@ -170,9 +170,9 @@ async function run(part, browser, width, height, dir) {
     }
     for (const [selector, word] of [[".player .next", "Queue"], [".player .foot .words", "Lyrics"]]) {
       await enter(selector);
-      check(`${word} takes the focus`, await until(`document.activeElement.matches(".player .seg .plate") && document.activeElement.textContent === "${word}"`));
+      check(`${word} takes the focus`, await until(`document.activeElement.matches(".player .seg [aria-pressed=true]") && document.activeElement.textContent === "${word}"`));
       if (word === "Queue") {
-        await enter(".player .tools .icon-btn", 1);
+        await enter(".player .tools .icon-btn");
         await until(`document.activeElement.closest("[role=dialog]")`);
         await sleep(300);
         await page.key("Escape");
@@ -229,7 +229,7 @@ async function run(part, browser, width, height, dir) {
     check("but no ring", (await page.eval(STOP))?.ring === false);
     await sleep(300);
     await page.tap(await at(".player .next"));
-    check("nor has the queue", (await has(".player .seg .plate")) && (await page.eval(STOP))?.ring === false);
+    check("nor has the queue", (await has(".player .seg [aria-pressed=true]")) && (await page.eval(STOP))?.ring === false);
   }
 
   async function looks() {
@@ -275,6 +275,12 @@ async function run(part, browser, width, height, dir) {
     await until(`document.activeElement.closest(".player .seg")`);
     check("the queue's songs do not run into each other", (await cut(".player .list .row", ".text")).length === 0, (await cut(".player .list .row", ".text")).slice(0, 2));
     check("and the song over it has room", (await cut(".player .parked", ".text")).length === 0);
+    const end = await page.eval(`(async () => { const list = document.querySelector(".player .scroller"); list.scrollTo(0, 1e6); await new Promise((r) => setTimeout(r, 300)); const keys = [...document.querySelectorAll(".player .low > *")].map((el) => el.getBoundingClientRect()); return [Math.max(...[...list.querySelectorAll(".row")].map((row) => row.getBoundingClientRect().bottom)), Math.min(...keys.map((r) => r.top)), Math.min(...keys.map((r) => r.left)), Math.max(...keys.map((r) => r.right))]; })()`);
+    check("its last song comes free of the keys", end[0] <= end[1] + 8, end);
+    check("which all are on the screen", end[2] >= 0 && end[3] <= width, end);
+    await page.eval(`[...document.querySelectorAll(".player .list .row > .icon-btn")].at(-1).click()`);
+    const said = await until(`document.querySelector(".toast button") && document.querySelector(".toast").getBoundingClientRect().bottom`);
+    check("and the message with Undo is over them", said && said <= end[1], [said, end[1]]);
 
     /* ---- A contrast theme ---- */
     if (browser !== "chromium") return;

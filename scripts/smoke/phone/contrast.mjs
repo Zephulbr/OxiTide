@@ -58,7 +58,7 @@ const TEXTS = `(() => {
         const hit = document.elementFromPoint(box[0] + (box[2] - box[0]) * part, (box[1] + box[3]) / 2);
         return hit && (hit === el || hit.contains(el) || el.contains(hit));
       });
-      // Fading out on purpose: under a page's title, and at the ends of the lyrics.
+      // Fading out on purpose: under a page's title, at the ends of the lyrics, and where the queue goes under its keys.
       const page = el.closest(".page, .sheet.over");
       const bar = page && !el.closest(".bar") && page.querySelector(".bar.past");
       if (!onTop || (page && box[3] > under) || (bar && box[1] < bar.getBoundingClientRect().bottom + 26)) continue;
@@ -67,6 +67,8 @@ const TEXTS = `(() => {
         const l = lyrics.getBoundingClientRect();
         if (box[1] < l.top + l.height * 0.1 || box[3] > l.top + l.height * 0.84) continue;
       }
+      const queue = !lyrics && el.closest(".player .scroller");
+      if (queue && box[3] > queue.getBoundingClientRect().bottom - 100) continue;
       found.push({ text: text.slice(0, 40), box, color: style.color, shown, size: parseFloat(style.fontSize), weight: Number(style.fontWeight), played: !!el.closest(".played"), where: el.className || el.tagName });
     }
   }
@@ -195,7 +197,7 @@ async function look(room, cover, dir) {
     await tap(".player .next");
     await sleep(800);
     seen += await screen("Queue");
-    await tap(".player .panel .seg button:last-child");
+    await tap(".player .seg button:last-child");
     await sleep(800);
     seen += await screen("Lyrics");
   } finally {

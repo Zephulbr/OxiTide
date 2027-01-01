@@ -69,7 +69,9 @@ const LOOK = `(() => {
     corners: document.querySelector(".fly") ? parseFloat(getComputedStyle(document.querySelector(".fly")).borderTopLeftRadius) : null,
     louder: box(".over .key:last-child"), quieter: box(".over .key"), playing: document.querySelector(".player h1 .ellipsis")?.textContent,
     seek: box(".seek"), next: box(".next"), sung: document.querySelector(".lyrics [aria-current]")?.textContent.trim() ?? null,
-    follow: box(".follow"), sheet: document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? null, sleeve: !!player?.classList.contains("sleeve"),
+    follow: box(".follow"), chosen: document.querySelector(".player .seg [aria-pressed=true]")?.textContent ?? null,
+    seg: box(".player .seg"), under: box(".player .seg .plate"), tools: box(".player .tools"),
+    aside: document.querySelector(".player .panes")?.getBoundingClientRect().x ?? null, sheet: document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? null, sleeve: !!player?.classList.contains("sleeve"),
   };
 })()`;
 
@@ -161,6 +163,15 @@ async function run(part, browser, width, height, dir) {
         await sleep(200);
       }
     };
+    await rest();
+    await page.eval("(scrollTo(0, 1e6), 1)");
+    await until((s) => s.pill?.seen === 0);
+    await sleep(600);
+    now = await look();
+    check("at the end of the page it stays away", now.pill?.seen === 0 && near(now.y, now.room, 2) && near(now.cover?.w, 56), [now.y, now.room, now.pill?.seen]);
+    await page.scroll([side[0], height * 0.3], -160, 200);
+    now = await until((s) => s.pill?.seen > 0.99);
+    check("until the page goes up again", now.pill?.seen > 0.99, now.pill?.seen);
     await rest();
     // A row's title: nothing under it scrolls sideways.
     const title = await page.eval(`(() => {
@@ -419,6 +430,27 @@ async function run(part, browser, width, height, dir) {
     await page.drag([width * 0.5, parked[1]], [width * 0.5 + 110, parked[1] + 2], 160);
     check("a swipe there is the next track too", await past("next", was));
     await sleep(900);
+    now = await look();
+    await shot("queue");
+    const even = [now.under.x - now.seg.x, now.under.y - now.seg.y, now.seg.y + now.seg.h - now.under.y - now.under.h];
+    check("the two words are where the thumb is, 10 from the corner", near(now.seg.right, 10) && near(now.seg.below, 10) && now.seg.h >= 44, now.seg);
+    check("and the plate has 4 on every side", even.every((gap) => near(gap, 4, 0.3)), even);
+    check("the queue's own keys are beside them", now.tools?.seen === 1 && near(now.tools.y, now.seg.y) && now.tools.x >= 0 && now.tools.x + now.tools.w < now.seg.x, now.tools);
+    was = asked("next") + asked("queue_jump");
+    const row = height * 0.55;
+    await page.drag([width * 0.5, row], [width * 0.5 - 40, row + 2], 260, 160);
+    await sleep(500);
+    now = await look();
+    check("a short slow swipe over the queue leaves it there", now.chosen === "Queue" && near(now.aside, 0, 0.5), [now.chosen, now.aside]);
+    await page.drag([width * 0.8, row], [width * 0.25, row + 4], 180);
+    now = await until((s) => s.chosen === "Lyrics" && near(s.aside, -width, 0.5) && s.sung !== null);
+    check("a swipe to the left over it brings the lyrics", now.chosen === "Lyrics" && near(now.aside, -width, 0.5) && now.sung !== null, [now.chosen, now.aside, now.sung]);
+    now = await until((s) => s.tools === null);
+    check("and its keys are gone with it", now.tools === null, now.tools);
+    await page.drag([width * 0.25, row], [width * 0.8, row + 4], 180);
+    now = await until((s) => s.chosen === "Queue" && near(s.aside, 0, 0.5) && s.tools?.seen === 1);
+    check("and one to the right the queue", now.chosen === "Queue" && near(now.aside, 0, 0.5) && now.follow === null, [now.chosen, now.aside]);
+    check("with the same track playing", asked("next") + asked("queue_jump") === was);
     was = asked("seek");
     await page.tap(await spot(".player .seg button", 1));
     now = await until((s) => s.sung !== null);
@@ -637,7 +669,7 @@ async function run(part, browser, width, height, dir) {
     await page.tap(middle((await one(".toast button")) ?? undo));
     const back = (await past("queue_insert", was)) ? last("queue_insert") : null;
     check("and Undo puts it back where it was, with its links", back?.index === pc.state().currentIndex + 2 && !!back.items[0].album_id && pc.state().queueLen === length, back);
-    const more = ".player .tools .icon-btn:last-child";
+    const more = ".player .tools .icon-btn:first-child";
     await sleep(700);
     await page.tap(middle(await one(more)));
     await sheet("Queue");
