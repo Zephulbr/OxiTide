@@ -442,6 +442,17 @@
 
   /* ---- Fingers ---- */
 
+  /// The one that shows has nothing above it: a new finger down on it takes it down to the cover (RM2-D37).
+  let atTop = $state(false);
+  function look() {
+    const list = panes?.children[PANES.indexOf(shows)]?.querySelector(".scroller");
+    atTop = !!list && list.scrollTop < 1;
+  }
+  $effect(() => {
+    void [panes, shows, raised, both];
+    untrack(look);
+  });
+
   /// At the end of the queue the PC decides what the key does.
   function goOn() {
     if (!skip(remote, 1)) run(api.next());
@@ -450,7 +461,10 @@
   function zoneOf(start: Element): Zone | null {
     // What is typed in or carries a row has the finger to itself.
     if (start.closest("input, .handle")) return null;
-    if (panel && start.closest(".panel")) return "list";
+    if (panel && start.closest(".panel")) {
+      look();
+      return atTop ? "listTop" : "list";
+    }
     if (panel) return start.closest(".low") ? "listKeys" : "parked";
     if (start.closest(".seek")) return "seek";
     if (start.closest(".next")) return "next";
@@ -588,11 +602,12 @@
       } else if (was === "skip") {
         const way: Way | 0 = lifted ? swiped(SWIPES.cover, finger.dx, finger.speed("x", time)) : 0;
         const to = way ? skip(remote, way) : false;
-        if (way && to) record?.roll(way, typeof to === "object");
+        if (way && to) record?.roll(way, typeof to === "object", true);
         else shell.slid.to(0, 260);
       }
     },
   };
+  const held: Drags = $derived({ ...fingers, asks: open && panel && atTop });
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -603,7 +618,7 @@
   class:fixed={volume.fixed}
   aria-label={t("np.label")}
   inert={!open || nav.has("sheet")}
-  use:drags={fingers}
+  use:drags={held}
   onpointerdown={pressed}
   onpointerup={released}
   onpointercancel={released}
@@ -844,7 +859,7 @@
         {/if}
       </div>
 
-      <div class="panel" bind:this={sheet} inert={!panel}>
+      <div class="panel" bind:this={sheet} inert={!panel} onscrollcapture={look}>
         <div class="panes" bind:this={panes}>
           <div class="one" class:off={shows !== "queue" && !sliding} inert={shows !== "queue"}>
             {#if raised && (shows === "queue" || both)}<QueuePanel bind:this={queue} />{/if}

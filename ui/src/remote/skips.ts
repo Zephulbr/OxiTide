@@ -1,4 +1,4 @@
-import type { QueueItem } from "../lib/api";
+import type { QueueItem, RemoteState } from "../lib/api";
 import type { Remote } from "./context";
 
 export type Way = 1 | -1;
@@ -17,11 +17,14 @@ export function skip({ store, api, actions }: Remote, way: Way): QueueItem | boo
   return next ?? true;
 }
 
-/// To which side the cover leaves (1 is right) when no finger takes it along, from row `before` to row `after` of
-/// `length`: on brings the next one in from the right, back the one before from the left. Round the end is on, and a
-/// jump goes the way it looks in the list. A swipe is the other way round: there the cover goes with the finger.
-export function leaves(before: number | null, after: number | null, length: number): Way {
-  if (before === null || after === null) return -1;
-  if (after === 0 && before === length - 1) return -1;
-  return after < before ? 1 : -1;
+/// Which way the queue went from row `before` to where it is now: on (1) or back (-1). Round the end of one that
+/// repeats is on, and a jump goes the way it looks in the list. Two rows that repeat do not say (0).
+export function went(
+  before: number | null,
+  now: Pick<RemoteState, "currentIndex" | "queueLen" | "repeat"> | null,
+): Way | 0 {
+  const after = now?.currentIndex ?? null;
+  if (!now || before === null || after === null) return 1;
+  if (now.repeat === "all" && after === 0 && before === now.queueLen - 1) return now.queueLen > 2 ? 1 : 0;
+  return after < before ? -1 : 1;
 }

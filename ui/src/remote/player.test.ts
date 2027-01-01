@@ -267,6 +267,24 @@ describe("what comes next", () => {
     expect(api.queueJump).not.toHaveBeenCalled();
   });
 
+  it("goes down with a finger from its top, and scrolls from anywhere else", async () => {
+    const { nav } = openPlayer();
+    await fireEvent.click(tile());
+    await screen.findByRole("button", { name: "Remove Song 3" });
+    const box = document.querySelector<HTMLElement>(".panel .scroller")!;
+    const pull = () => stroke(".list .row .main", [[200, 300], [200, 360], [200, 700]]);
+    box.scrollTop = 40;
+    await fireEvent.scroll(box);
+    pull();
+    await settled(20);
+    expect(nav.has("panel")).toBe(true);
+    box.scrollTop = 0;
+    await fireEvent.scroll(box);
+    pull();
+    await waitFor(() => expect(nav.has("panel")).toBe(false));
+    expect(nav.has("player")).toBe(true);
+  });
+
   it("stays when the finger goes a little way, up or down, or along a row's handle", async () => {
     const { api } = openPlayer();
     Object.assign(HTMLElement.prototype, { setPointerCapture() {} });

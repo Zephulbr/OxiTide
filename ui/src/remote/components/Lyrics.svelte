@@ -93,6 +93,8 @@
   function moved(event: TouchEvent) {
     const now = event.touches[0];
     if (!down || !now) return;
+    // At their top a finger down takes them down.
+    if (box && box.scrollTop < 1 && now.clientY > down.clientY) return;
     const along = Math.abs(now.clientY - down.clientY);
     if (along >= SLOP && along >= Math.abs(now.clientX - down.clientX)) own();
   }

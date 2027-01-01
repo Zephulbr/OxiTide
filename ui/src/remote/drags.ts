@@ -10,11 +10,14 @@ export interface Drags {
   end(finger: Finger, t: number, lifted: boolean): void;
   /// The finger rested without moving. True takes it: the tap that follows is swallowed.
   hold?(start: Element): boolean;
+  /// A finger may be taken where the browser would scroll with it. It has to ask first then, which every scroll there
+  /// waits for, so only while it may be so.
+  asks?: boolean;
 }
 
 /// Chromium makes a scroll of its own of a quick swipe even where `touch-action` forbids it, and drops every tap
 /// until that has run out, for up to a second and more. Refusing its touch events is the only way to keep it from
-/// that. Then it has to ask the page before each scroll starts, so the others are spared it.
+/// that. Then it has to ask the page before each scroll starts, so the others are spared it, but for `Drags.asks`.
 /// (No word boundary before the name: without a window it calls itself HeadlessChrome.)
 const flings = () => /Chrome\//.test(navigator.userAgent);
 
@@ -85,15 +88,16 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
       }, HOLD_MS);
     }
   };
+  const decided = () => {
+    if (!finger || !start) return;
+    stopResting();
+    if (now.claim(finger, start)) take(finger.id);
+    else forget();
+  };
   const move = (event: PointerEvent) => {
-    if (!finger || !start || event.pointerId !== finger.id) return;
-    const decided = finger.move(event.clientX, event.clientY, event.timeStamp);
-    if (decided) {
-      stopResting();
-      if (!now.claim(finger, start)) return forget();
-      take(event.pointerId);
-    }
-    if (taken) now.drag(finger);
+    if (!finger || event.pointerId !== finger.id) return;
+    if (finger.move(event.clientX, event.clientY, event.timeStamp)) decided();
+    if (finger && taken) now.drag(finger);
   };
   const up = (event: PointerEvent) => {
     if (!finger || event.pointerId !== finger.id) return;
@@ -108,9 +112,19 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
   };
   const native = (event: Event) => event.preventDefault();
   const own = (event: Event) => {
+    // Firefox goes by the answer to the first move it tells of, which can come before the finger has decided.
+    if (now.asks && finger?.settle()) decided();
     if (taken && event.cancelable) event.preventDefault();
   };
-  if (flings()) node.addEventListener("touchmove", own, { passive: false });
+  let owns = false;
+  const listen = () => {
+    const wanted = flings() || !!now.asks;
+    if (wanted === owns) return;
+    owns = wanted;
+    if (owns) node.addEventListener("touchmove", own, { passive: false });
+    else node.removeEventListener("touchmove", own);
+  };
+  listen();
 
   node.addEventListener("pointerdown", down);
   node.addEventListener("pointermove", move);
@@ -122,6 +136,7 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
   return {
     update(next) {
       now = next;
+      listen();
     },
     destroy() {
       forget();

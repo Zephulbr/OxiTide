@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Remote } from "./context";
-import { leaves } from "./skips";
+import { went } from "./skips";
 import { Volume } from "./volume.svelte";
 import { canTurn, isTurn, keyPlace, linePath, onCover, Turn } from "./volumeTurn";
 import { LINE_Y, settling, timeAt, wavePath, waveY } from "./wave";
@@ -104,13 +104,22 @@ describe("the seek line", () => {
 });
 
 describe("which way the queue went", () => {
+  const now = (currentIndex: number | null, repeat: "off" | "all" | "one" = "off", queueLen = 5) => ({ currentIndex, repeat, queueLen });
+
   it("is on for the next one and round the end, back for one before it", () => {
-    expect(leaves(1, 2, 5)).toBe(-1);
-    expect(leaves(1, 4, 5)).toBe(-1);
-    expect(leaves(3, 1, 5)).toBe(1);
-    expect(leaves(4, 0, 5)).toBe(-1);
-    expect(leaves(null, 2, 5)).toBe(-1);
-    expect(leaves(2, null, 5)).toBe(-1);
+    expect(went(1, now(2))).toBe(1);
+    expect(went(1, now(4))).toBe(1);
+    expect(went(3, now(1))).toBe(-1);
+    expect(went(4, now(0, "all"))).toBe(1);
+    expect(went(null, now(2))).toBe(1);
+    expect(went(2, now(null))).toBe(1);
+    expect(went(2, null)).toBe(1);
+  });
+
+  it("is back from the last to the first where nothing repeats, and open with two that do", () => {
+    expect(went(4, now(0))).toBe(-1);
+    expect(went(1, now(0, "one", 2))).toBe(-1);
+    expect(went(1, now(0, "all", 2))).toBe(0);
   });
 });
 

@@ -29,6 +29,20 @@ describe("a finger", () => {
     expect([up.axis, up.sign]).toEqual(["y", -1]);
   });
 
+  it("decides sooner for a browser that asks, but not for a finger that trembles", () => {
+    const finger = down();
+    expect(finger.settle()).toBe(false);
+    finger.move(101, 102, 16);
+    expect(finger.settle()).toBe(false);
+    finger.move(101, 105, 32);
+    expect(finger.axis).toBeNull();
+    expect(finger.settle()).toBe(true);
+    expect([finger.axis, finger.sign, finger.dy]).toEqual(["y", 1, 0]);
+    expect(finger.settle()).toBe(false);
+    expect(finger.move(101, 130, 48)).toBe(false);
+    expect(finger.dy).toBe(25);
+  });
+
   it("gives a tie to the page", () => {
     const finger = down();
     finger.move(110, 110, 16);
@@ -99,11 +113,18 @@ describe("what a move does", () => {
   it("goes between the queue and the lyrics in them, and to another song over them", () => {
     for (const sign of [1, -1] as const) {
       expect(meaning("list", "x", sign, tab)).toBe("pane");
+      expect(meaning("listTop", "x", sign, tab)).toBe("pane");
       expect(meaning("listKeys", "x", sign, tab)).toBe("pane");
       expect(meaning("parked", "x", sign, tab)).toBe("skip");
     }
     expect(meaning("listKeys", "y", 1, tab)).toBe("panel");
     expect(meaning("listKeys", "y", -1, tab)).toBeNull();
+  });
+
+  it("takes the queue down from its top, and scrolls it everywhere else", () => {
+    expect(meaning("listTop", "y", 1, tab)).toBe("panel");
+    expect(meaning("listTop", "y", -1, tab)).toBeNull();
+    expect(meaning("list", "y", 1, tab)).toBeNull();
   });
 
   it("changes tabs on the tabs' own pages only", () => {

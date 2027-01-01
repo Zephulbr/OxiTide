@@ -187,6 +187,34 @@ describe("drags", () => {
     agent.mockRestore();
   });
 
+  it("decides with the first move another browser asks about, and only while it has to ask", () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get");
+    agent.mockReturnValue("Mozilla/5.0 (Android 17; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0");
+    /// Whether the browser may scroll with a finger that is `dy` along.
+    const scrolls = (dy: number) => {
+      send("pointerdown", 100, 100, 0);
+      send("pointermove", 100, 100 + dy, 16);
+      const event = new Event("touchmove", { bubbles: true, cancelable: true });
+      button.dispatchEvent(event);
+      send("pointerup", 100, 100 + dy, 32);
+      return !event.defaultPrevented;
+    };
+    const claim = vi.fn((finger: { sign: number }) => finger.sign > 0);
+    const h = handlers({ claim, asks: true });
+    const action = use(h);
+    expect(scrolls(5)).toBe(false);
+    expect(h.end).toHaveBeenCalledOnce();
+    expect(scrolls(-5)).toBe(true);
+    expect(claim).toHaveBeenCalledTimes(2);
+    expect(scrolls(2)).toBe(true);
+    expect(claim).toHaveBeenCalledTimes(2);
+    action?.update?.({ ...h, asks: false });
+    expect(scrolls(30)).toBe(true);
+    action?.update?.(h);
+    expect(scrolls(30)).toBe(false);
+    agent.mockRestore();
+  });
+
   it("uses its newest handlers and stops when it is gone", () => {
     const before = handlers();
     const after = handlers();

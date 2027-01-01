@@ -7,6 +7,8 @@ export type Sign = 1 | -1;
 
 /// Movement (px) before a finger decides between sideways and up or down.
 export const SLOP = 8;
+/// And when the browser asks before it is that far (`Finger.settle`): more than a finger trembles.
+const SLOP_ASKED = 3;
 /// "Quick" is the speed over this long before the finger lifts.
 export const SPEED_WINDOW_MS = 100;
 /// How long a finger rests on a song before its menu opens.
@@ -57,10 +59,20 @@ export class Finger {
     this.trail.push({ x, y, t });
     // One place from before the window stays, so there is always something to measure from.
     while (this.trail.length > 2 && t - this.trail[1].t > SPEED_WINDOW_MS) this.trail.shift();
+    return this.decide(SLOP);
+  }
+
+  /// Decides earlier than it would, where somebody has to know now. True when it did.
+  settle(): boolean {
+    return this.decide(SLOP_ASKED);
+  }
+
+  private decide(slop: number): boolean {
     if (this.axis) return false;
+    const { x, y } = this;
     const dx = x - this.x0;
     const dy = y - this.y0;
-    if (Math.hypot(dx, dy) < SLOP) return false;
+    if (Math.hypot(dx, dy) < slop) return false;
     this.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
     this.sign = (this.axis === "x" ? dx : dy) < 0 ? -1 : 1;
     this.from = { x, y };
@@ -90,8 +102,9 @@ export type Zone =
   | "next"
   /// What is over the open queue or lyrics: the parked cover with its keys, and the player's top.
   | "parked"
-  /// The open queue or lyrics, and the keys under them.
+  /// The open queue or lyrics, the same with nothing above to scroll to, and the keys under them.
   | "list"
+  | "listTop"
   | "listKeys"
   | "song"
   | "page";
@@ -127,6 +140,7 @@ export function meaning(
       return down ? "panel" : null;
     case "list":
       return sideways ? "pane" : null;
+    case "listTop":
     case "listKeys":
       if (sideways) return "pane";
       return down ? "panel" : null;

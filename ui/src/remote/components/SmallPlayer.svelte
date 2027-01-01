@@ -12,7 +12,7 @@
   import { motion } from "../motion";
   import { coverShape } from "../shape.svelte";
   import { GLIDE, Glide } from "../shell";
-  import { leaves, skip, type Way } from "../skips";
+  import { skip, went, type Way } from "../skips";
   import { theme } from "../theme.svelte";
   import { glowFor } from "../tones";
   import { Turns } from "../turns.svelte";
@@ -143,7 +143,7 @@
       const before = shown;
       shown = now;
       if (!before || before.id === now.id) return;
-      const side = swept ?? leaves(before.index, now.index, store.state?.queueLen ?? 0);
+      const side = swept ?? (went(before.index, store.state) < 0 ? 1 : -1);
       swept = null;
       if (motion(1) === 0) return;
       words?.animate?.([{ opacity: 0, transform: `translateX(${-side * 26}px)` }, { opacity: 1, transform: "none" }], {

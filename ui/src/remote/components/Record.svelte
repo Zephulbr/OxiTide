@@ -8,7 +8,7 @@
   import { motion } from "../motion";
   import { coverShape } from "../shape.svelte";
   import { GLIDE, Glide, OUT } from "../shell";
-  import { leaves, type Way } from "../skips";
+  import { went, type Way } from "../skips";
   import { Spin } from "../spin";
   import { Turns } from "../turns.svelte";
   import type { Volume } from "../volume.svelte";
@@ -63,7 +63,9 @@
   /// `off`: on its way out. `out`: gone, and waiting.
   let stage: "still" | "off" | "out" | "in" = "still";
   let named = false;
-  /// The side it left on: the next one comes from the other.
+  /// Which way the queue goes: on is 1.
+  let heads: Way = 1;
+  /// The next one comes from the side across from this one, which is where it leaves (1 is right).
   let side: Way = 1;
   let waiting: ReturnType<typeof setTimeout> | null = null;
   let redraw: () => void = () => {};
@@ -76,17 +78,25 @@
   /// Where nothing of it is seen any more.
   const far = () => (shell.panel.at > 0.5 ? 90 : shell.room.width * 0.78);
 
-  /// Rolls it away to the side `to`. The next one comes as soon as its track is known (`known`: it is already).
-  export function roll(to: Way, known: boolean) {
+  /// Rolls it away, for a track further on or further back (`way`). That one comes as soon as it is known (`known`: it
+  /// is already). A finger takes the cover along, right for on (`swiped`); else on brings the next one in from the
+  /// right, and back the one before from the left.
+  export function roll(way: Way, known: boolean, swiped = false) {
     named ||= known;
-    if (stage === "off") return;
-    if (stage === "out") return void (named && change());
+    if (stage === "off" || stage === "out") {
+      // It went on, and back before the next one was there, or the other way round: that one comes from the other side.
+      if (way !== heads) side = side > 0 ? -1 : 1;
+      heads = way;
+      if (stage === "out" && named) change();
+      return;
+    }
+    heads = way;
     if (motion(1) === 0 || shell.player.at < 0.5) {
       shell.slid.set(0);
       return settle();
     }
     stage = "off";
-    side = to;
+    side = swiped ? way : way > 0 ? -1 : 1;
     shell.slid.to(side * far(), 180, (u) => u * u, () => {
       stage = "out";
       if (named) change();
@@ -143,7 +153,7 @@
         if (stage === "still") shown = cover;
         return;
       }
-      roll(leaves(before.index, now.index, store.state?.queueLen ?? 0), true);
+      roll(went(before.index, store.state) || (stage === "still" ? 1 : heads), true);
     });
   });
   $effect(() => () => {
