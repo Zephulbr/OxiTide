@@ -2333,7 +2333,8 @@ differ, this text is what was built.
     go out under a shade of the room's colour (`--remote-shade`, from 94% at the bottom to clear 46px over the keys). It
     is no mask on the list: with one Firefox drew half as many frames while it scrolled.
   - ⋯ opens a sheet with *Save as playlist…* and *Clear what comes next*, which asks first. Taking a row out (×) offers
-    *Undo* for 6s. The chevron, Back and a finger down on the parked cover go back to the cover first.
+    *Undo* for 6s. The chevron, Back and a finger down on the parked cover go back to the cover first, and so does a new
+    finger down on a list that is at its top.
   - The tile *Up next* says what the engine plays next, repeat included, or that the queue ends.
 - **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 43% (light 62%). A tap on
   a line plays from there. A finger that scrolls stops the following (one that goes sideways does not), and so do keys that go to a line, or

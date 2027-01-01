@@ -100,13 +100,14 @@ From sources, not tried on the owner's phone:
 
 | # | Decision |
 |---|---|
-| RM2-D16 | **It slides up over the page** and follows the finger, up from the small player and down again. The small cover grows into the big one. A finger down from anywhere closes it, the cover and the seek line included; only a turn on the cover's outer part is the volume, and the queue and the lyrics scroll (owner, after the first try). A chevron and Back close it too, the queue or the lyrics first when they are up. |
+| RM2-D16 | **It slides up over the page** and follows the finger, up from the small player and down again. The small cover grows into the big one. A finger down from anywhere closes it, the cover and the seek line included; only a turn on the cover's outer part is the volume, and the queue and the lyrics scroll (owner, after the first try; from their top they go down, RM2-D37). A chevron and Back close it too, the queue or the lyrics first when they are up. |
 | RM2-D17 | **The cover is the PC's:** a record that turns, or the sleeve. The PC tells the phone its current mode's *Cover shape*. *Remote settings* in the player's ⋯ menu can hold it: Same as the PC, Disc, Sleeve. That choice stays on the phone. |
 | RM2-D18 | **Volume is a turn on the cover.** Turning a finger round the outer part of it changes the level; 62 % of the cover's width is all of it. A thin line shows the level only then, and the number is on the record's label. A quick finger there is a swipe, not a turn. A tap shows − and + (2 % each) and mute; arrow keys step 5 %. The first time, the line shows itself with a tip. At a fixed volume it says so and does nothing. |
-| RM2-D19 | **A swipe on the big cover** changes the track: right = next, left = previous (RM2-D14). The record leaves and the next one follows from the other side. A key is the other way round, since no finger takes the record along: ⏭, and a track that ends by itself, bring the next one in from the right, ⏮ the one before from the left (owner, 2026-12-31). |
+| RM2-D19 | **A swipe on the big cover** changes the track: right = next, left = previous (RM2-D14). The record leaves and the next one follows from the other side. A key is the other way round, since no finger takes the record along: ⏭, and a track that ends by itself, bring the next one in from the right, ⏮ the one before from the left (owner, 2026-12-31). Who goes on and at once back gets the side of the newest step. |
 | RM2-D20 | **The seek line is flat** and becomes a wave under the finger, with the time above it. The PC hears the new position when the finger lifts. |
 | RM2-D21 | **The queue and the lyrics open inside the player.** The cover parks small at the top, with its controls, and the list takes the rest. A tile under the main controls shows what is next and opens the queue. How to go from one to the other is RM2-D36. |
 | RM2-D36 | **The queue and the lyrics lie side by side** (owner, after the look at phases 5 and 6). A swipe sideways anywhere on them goes from one to the other, with the finger. The parked cover, its keys and the player's top still skip songs. *Queue / Lyrics* is at the bottom right, under the thumb, and at its left is what belongs to the one that shows: ⋯ and *Show current track*, or *Follow the song*. The list fades out under them. A row goes by its ×: pulling it to the left, as in the mock-up, was never built and would be in this swipe's way. |
+| RM2-D37 | **From the top of the queue or the lyrics, a finger down brings the cover back** (owner, 2027-01-01). Only a new finger does: one that scrolls up and arrives there stops there. Everywhere else in the list up and down scrolls, and sideways is RM2-D36. |
 | RM2-D22 | **Nothing the page does today is lost:** heart, shuffle, repeat, quality, bit-perfect and DSP badges, the casting line and *Stop*, the error line and *Retry*, dragging and jumping in the queue, Autoplay's label. |
 
 ### Pages
@@ -171,7 +172,7 @@ gesture code.
 | Hold a song | 480 ms | |
 
 **Who gets the finger,** when two could: a control under it, then a shelf or chips that scroll sideways, then a song
-pulled right, then the page. Up and down is always the page's.
+pulled right, then the page. Up and down is always the page's, but for a list in the player that is at its top (RM2-D37).
 
 ## 6. What changes on the PC
 
@@ -199,6 +200,11 @@ under the same limit of ten a second, and does nothing without a phone.
 | `set_sleep_timer` | new, both | `{ minutes }`, `{ endOfTrack }` or off. `get_sleep_timer` and the event `sleep_timer` are the PC's. |
 
 `fade_and_pause` stays. The generic methods of F6 are only used, not changed.
+
+**A song that cannot play is passed over the way one was going** (owner, 2027-01-01). After ⏮, or the jump to the row
+before that a swipe back sends, the engine now goes on towards the start, and back to the song the step left when none
+before it plays. It went forward whatever one had pressed: the phone rolled the record in from the wrong side, and no
+song before such a one could be reached, on the PC neither.
 
 **The sleep timer** is `sleep_timer.rs`: the state, a wall clock for minutes, and a listener on the engine's events
 (`engine_events::Relay`) for the end of the track, with today's rules (`endOfTrackDue`, the crossfade's lead, off when
@@ -267,7 +273,8 @@ The first three were tried on the owner's phone on 2026-12-31 (`plans/notes/2026
   in Firefox on a PC, nor reported from the owner's try of phase 1.
 - **A swipe in Chromium swallows the next taps.** It starts a scroll of its own after a quick swipe, even where
   `touch-action` forbids it, and drops every tap until that ends, up to a second later. Settled: there the page refuses
-  the touch once it has taken the finger (`drags.ts`). Firefox does not do it and is spared the cost.
+  the touch once it has taken the finger (`drags.ts`). Firefox does not do it and is spared the cost, but while the queue
+  or the lyrics are at their top, where it would scroll with the finger that pulls them down (RM2-D37).
 - **A gesture taken for another.** §5's order is tested, and every gesture has *Undo* or an easy way back.
 - **The sleep timer moves under the desktop's feet.** Its behaviour there must not change; its tests move with it.
 - **Glass and `release/2.x` move too.** Shared files are few: `tokens.css`, `DESIGN.md`, `events.rs`, `rpc.rs`.
