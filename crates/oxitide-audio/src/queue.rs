@@ -80,6 +80,10 @@ pub struct Queue {
     /// current track reaches it, and cleared by a new context, a clear, a
     /// restore, or a Repeat All wrap. Not persisted.
     added_end: Option<usize>,
+    /// The index a step back left (`prev`, or a queue jump to the track just
+    /// before), until the next move or edit. While it is set, a track that
+    /// cannot play is passed over towards the start (`skip_unplayable`).
+    back_from: Option<usize>,
     playing: bool,
     shuffle: bool,
     repeat: RepeatMode,
@@ -94,6 +98,7 @@ impl Default for Queue {
             context: 0,
             current: None,
             added_end: None,
+            back_from: None,
             playing: false,
             shuffle: false,
             repeat: RepeatMode::Off,
@@ -121,10 +126,12 @@ impl Queue {
     /// The items for an edit; marks the list changed.
     fn items_mut(&mut self) -> &mut Vec<QueueItem> {
         self.rev += 1;
+        self.back_from = None;
         Arc::make_mut(&mut self.items)
     }
     fn replace_items(&mut self, items: Vec<QueueItem>) {
         self.rev += 1;
+        self.back_from = None;
         self.items = Arc::new(items);
     }
     pub fn current_index(&self) -> Option<usize> {
@@ -167,7 +174,8 @@ impl Queue {
     /// Play `items` from `start` in their order. A queue jump re-sends the
     /// queue itself (`EngineCmd::PlayTracks`): when the track list is the same,
     /// the added-tracks marker, the context and the tracks' original places
-    /// survive the jump. Another list starts a context in the order given.
+    /// survive the jump, and one to the track just before is a step back (the
+    /// phone's swipe). Another list starts a context in the order given.
     pub fn play_context(&mut self, mut items: Vec<QueueItem>, start: usize) {
         let same = items.len() == self.items.len()
             && items
@@ -175,6 +183,7 @@ impl Queue {
                 .zip(self.items.iter())
                 .all(|(a, b)| a.track_id == b.track_id);
         self.added_end = if same { self.added_end } else { None };
+        let back_from = self.current.filter(|&cur| same && start + 1 == cur);
         if same {
             // The UI's copy carries no places (`ordinal` is not sent).
             for (new, old) in items.iter_mut().zip(self.items.iter()) {
@@ -194,6 +203,7 @@ impl Queue {
             self.settle_added();
             // A queue jump straight to the last track.
             self.prepare_next_pass();
+            self.back_from = back_from;
         }
     }
 
@@ -218,6 +228,7 @@ impl Queue {
         // A new context, even the same list again, starts with nothing added,
         // and the rest of an earlier play of that list must not join it.
         self.added_end = None;
+        self.back_from = None;
         self.context += 1;
         if self.shuffle {
             self.shuffle_around_current_with(rng);
@@ -289,6 +300,7 @@ impl Queue {
         if self.items.is_empty() {
             return false;
         }
+        self.back_from = None;
         if cur + 1 < self.items.len() {
             self.current = Some(cur + 1);
             self.playing = true;
@@ -343,6 +355,7 @@ impl Queue {
             return false;
         }
         self.current = Some(cur - 1);
+        self.back_from = Some(cur);
         self.playing = true;
         true
     }
@@ -388,6 +401,7 @@ impl Queue {
     }
 
     pub fn on_track_ended(&mut self) -> Option<usize> {
+        self.back_from = None;
         match self.peek_next_index() {
             Some(index) => {
                 let wrapped = self.current.is_some_and(|cur| index < cur);
@@ -411,6 +425,27 @@ impl Queue {
         }
     }
 
+    /// Leave the current track, which proved unplayable before it was heard,
+    /// in the direction the listener was going. After a step back that is on
+    /// towards the start: a track that cannot play must not bar the way to
+    /// those before it. With none of them playable it is back to the track the
+    /// step left. Otherwise `skip_current`.
+    pub fn skip_unplayable(&mut self) -> Option<usize> {
+        let (Some(from), Some(cur)) = (self.back_from, self.current) else {
+            return self.skip_current();
+        };
+        let to = match cur.checked_sub(1) {
+            Some(before) => before,
+            None => {
+                self.back_from = None;
+                from
+            }
+        };
+        self.current = Some(to);
+        self.playing = true;
+        Some(to)
+    }
+
     /// Advance past the current track after it proved unplayable. Unlike
     /// `on_track_ended`, repeat-one never re-selects the failed track; it
     /// falls through to the next index (or stops at the end with repeat off).
@@ -419,6 +454,7 @@ impl Queue {
         if self.items.is_empty() {
             return None;
         }
+        self.back_from = None;
         if cur + 1 < self.items.len() {
             self.current = Some(cur + 1);
             self.playing = true;
@@ -448,6 +484,7 @@ impl Queue {
         }
         let wrapped = self.current.is_some_and(|cur| index < cur);
         self.current = Some(index);
+        self.back_from = None;
         if wrapped {
             self.added_end = None;
         } else {
@@ -1085,6 +1122,64 @@ mod tests {
         assert_eq!(q.skip_current(), Some(1));
         assert_eq!(q.current_index(), Some(1));
         assert!(q.is_playing());
+    }
+
+    /// A track that cannot play does not bar the way back (the owner,
+    /// 2027-01-01): each step back onto it came forward again.
+    #[test]
+    fn an_unplayable_track_is_passed_over_the_way_the_listener_goes() {
+        let four = || vec![item(1), item(2), item(3), item(4)];
+        let mut q = Queue::default();
+        q.play_context(four(), 3);
+
+        assert!(q.prev());
+        assert_eq!(q.skip_unplayable(), Some(1), "back: on to the one before");
+        assert_eq!(q.skip_unplayable(), Some(0), "and so on");
+        assert_eq!(
+            q.skip_unplayable(),
+            Some(3),
+            "nothing plays there: to the track the step left"
+        );
+        assert_eq!(q.skip_unplayable(), None, "which then goes on as always");
+
+        // A queue jump to the track just before is a step back.
+        q.play_context(four(), 3);
+        q.play_context(four(), 2);
+        assert_eq!(q.skip_unplayable(), Some(1));
+        // One further up, or the same list played anew, is not.
+        q.play_context(four(), 3);
+        q.play_context(four(), 1);
+        assert_eq!(q.skip_unplayable(), Some(2));
+        q.play_context(four(), 2);
+        q.play_new_context(four(), 1);
+        assert_eq!(q.skip_unplayable(), Some(2));
+    }
+
+    #[test]
+    fn a_step_back_is_over_with_the_next_move_or_edit() {
+        type Step = fn(&mut Queue);
+        let moves: [(&str, Step); 6] = [
+            ("next", |q| assert!(q.next())),
+            ("the track's end", |q| {
+                assert_eq!(q.on_track_ended(), Some(2));
+            }),
+            ("a failure mid-track", |q| {
+                assert_eq!(q.skip_current(), Some(2));
+            }),
+            ("the cast device's move", |q| assert!(q.follow(2))),
+            ("an edit", |q| q.push(vec![item(9)])),
+            ("another context", |q| {
+                q.play_context(vec![item(7), item(8), item(9)], 1);
+            }),
+        ];
+        for (name, step) in moves {
+            let mut q = Queue::default();
+            q.play_context(vec![item(1), item(2), item(3), item(4)], 2);
+            assert!(q.prev());
+            step(&mut q);
+            let at = q.current_index().unwrap();
+            assert_eq!(q.skip_unplayable(), Some(at + 1), "after {name}");
+        }
     }
 
     #[test]

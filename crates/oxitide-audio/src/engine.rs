@@ -3285,7 +3285,8 @@ fn run_session(
             }
             // An unavailable track (region-locked/removed, or a codec the
             // decoder cannot play) is skipped like the official client rather
-            // than stopping the queue on it.
+            // than stopping the queue on it, towards the start after a step
+            // back.
             Err(e) if e.is_track_unavailable() => {
                 skipped += 1;
                 let next = {
@@ -3299,7 +3300,7 @@ fn run_session(
                             // Tried every track in the queue; give up.
                             None
                         } else {
-                            q.skip_current().and_then(|i| q.items().get(i).cloned())
+                            q.skip_unplayable().and_then(|i| q.items().get(i).cloned())
                         }
                     };
                     if next.is_some() {
@@ -7747,6 +7748,61 @@ mod tests {
             played.contains(&tid(1)) && played.contains(&tid(3)),
             "playback did not reach the later track: {played:?}"
         );
+    }
+
+    /// The tracks `step` leads to from track `from` of a restored queue of
+    /// `count`, in order, until the queue has played to its end.
+    fn led_to(count: u64, from: u64, unavailable: Vec<u64>, step: EngineCmd) -> Vec<TrackRef> {
+        let (plan, files) = fixture_plan();
+        let (engine, _output) = engine_with_unavailable(plan, files, unavailable);
+        engine
+            .handle(EngineCmd::RestoreSession {
+                items: (1..=count).map(item).collect(),
+                start: from as usize - 1,
+                position_ms: 0,
+                shuffle: false,
+                repeat: RepeatMode::Off,
+            })
+            .unwrap();
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let errors_ref = errors.clone();
+        let led = Arc::new(Mutex::new(Vec::new()));
+        let led_ref = led.clone();
+        engine.subscribe(Arc::new(move |e| match e {
+            EngineEvent::Error { message, .. } => errors_ref.lock().unwrap().push(message),
+            EngineEvent::NowPlaying(Some(item)) => led_ref.lock().unwrap().push(item.track_id),
+            _ => {}
+        }));
+        engine.handle(step).unwrap();
+        wait_for(|| {
+            let state = engine.state();
+            !state.playing && state.current.map(|i| i.track_id) == Some(tid(count))
+        });
+        assert!(errors.lock().unwrap().is_empty(), "no error is shown");
+        let led = led.lock().unwrap().clone();
+        led
+    }
+
+    /// Previous onto a track that cannot play goes on to the one before it.
+    /// It came forward again, so nothing before such a track could be reached
+    /// (the owner, 2027-01-01). The phone's swipe back is a queue jump.
+    #[test]
+    fn a_step_back_passes_an_unavailable_track_over_towards_the_start() {
+        let jump = EngineCmd::PlayTracks {
+            items: vec![item(1), item(2), item(3)],
+            start: 1,
+        };
+        for step in [EngineCmd::Prev, jump] {
+            let led = led_to(3, 3, vec![2], step);
+            assert_eq!(led[..2], [tid(2), tid(1)], "{led:?}");
+        }
+    }
+
+    /// With nothing playable before it, a step back ends where it began.
+    #[test]
+    fn a_step_back_to_nothing_playable_returns_to_the_track_it_left() {
+        let led = led_to(3, 3, vec![1, 2], EngineCmd::Prev);
+        assert_eq!(led, [tid(2), tid(1), tid(3)]);
     }
 
     /// When nothing in the queue can play, stop once and report a single
