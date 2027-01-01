@@ -58,15 +58,19 @@ export interface CardDeps {
 /// cards stay self-contained (no per-view wiring).
 export function createCardActions({ nav, toasts, favorites, playlistActions }: CardDeps): CardActions {
 
-  /// The collection's playable tracks, or null after telling the user why not.
-  async function playable(target: CardTarget): Promise<Track[] | null> {
+  /// The collection's tracks that `filter` keeps, or null after telling the
+  /// user why not.
+  async function playable(
+    target: CardTarget,
+    filter: (tracks: Track[]) => Promise<Track[]>,
+  ): Promise<Track[] | null> {
     try {
-      const prepared = await trackFlags.filterPlayable(await loadTracks(target), 0);
-      if (!prepared) {
+      const tracks = await filter(await loadTracks(target));
+      if (tracks.length === 0) {
         toasts.show(t("queue.dropHidden"), { severity: "info" });
         return null;
       }
-      return prepared.items;
+      return tracks;
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
       return null;
@@ -74,7 +78,10 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
   }
 
   async function play(target: CardTarget, shuffle = false) {
-    const tracks = await playable(target);
+    const tracks = await playable(
+      target,
+      async (list) => (await trackFlags.filterPlayable(list, 0))?.items ?? [],
+    );
     if (!tracks) return;
     playSource.set(cardPlayFrom(target), tracks.map((t) => t.id));
     try {
@@ -85,7 +92,7 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
   }
 
   async function queue(target: CardTarget, title: string, next: boolean) {
-    const tracks = await playable(target);
+    const tracks = await playable(target, trackFlags.filterQueued);
     if (!tracks) return;
     const items = tracks.map(trackToQueueItem);
     try {

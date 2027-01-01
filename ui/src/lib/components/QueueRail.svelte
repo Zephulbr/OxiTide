@@ -276,12 +276,11 @@
   /// the slot, or appended below the last row, without hidden tracks.
   async function dropTracks(payload: Parameters<typeof resolveTracks>[0], slot: number) {
     try {
-      const prepared = await trackFlags.filterPlayable(await resolveTracks(payload), 0);
-      if (!prepared) {
+      const queued = (await trackFlags.filterQueued(await resolveTracks(payload))).map(trackToQueueItem);
+      if (queued.length === 0) {
         toasts?.show(t("queue.dropHidden"), { severity: "info" });
         return;
       }
-      const queued = prepared.items.map(trackToQueueItem);
       // An explicit slot even below the last row: "Add to queue" would put
       // them after the current track (and earlier added ones), not at the end.
       await api.queueInsert(slot, queued);

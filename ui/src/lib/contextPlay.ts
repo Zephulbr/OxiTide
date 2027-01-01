@@ -80,11 +80,11 @@ export async function extendPlay(
 ): Promise<void> {
   try {
     if (rest.length === 0) return;
-    const prepared = await trackFlags.filterPlayable(rest, 0);
-    if (!prepared) return;
-    const applied = await api.queueExtendContext(prepared.items.map(trackToQueueItem), started.context);
+    const kept = await trackFlags.filterQueued(rest);
+    if (kept.length === 0) return;
+    const applied = await api.queueExtendContext(kept.map(trackToQueueItem), started.context);
     if (applied && from !== null && sameSource(playSource.from, from)) {
-      playSource.set(from, [...started.ids, ...prepared.items.map((track) => track.id)]);
+      playSource.set(from, [...started.ids, ...kept.map((track) => track.id)]);
     }
   } catch {
     // The rows already queued are playing; the rest is a bonus.
