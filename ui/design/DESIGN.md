@@ -2179,12 +2179,16 @@ differ, this text is what was built.
   | An open sheet over the page | 60% `--bg` | 30% warm ink, never white: that would bleach the page |
   | Under a page's title, and behind the tabs | `--bg` | the room's own colour, from the cover's mean colour and the accent |
   | The queue's playing row | `--surface-2` | 9% accent: ink greys a coloured page |
-  | Played songs; lyrics that are not sung | 60%; 43% | 76%; 62% |
+  | Played songs; lyrics that are not sung | 63%; 43% | 76%; 62% |
+  | The queue's keys (`--remote-glass-words`): words right on the glass | 75% graphite | 20% white paper |
+  | A well with two choices, and its plate | `--well-deep`, raised plate | 44% paper, an 86% white plate; edge and shadow the same all round |
 
   With so little under the text, the text is what gives way: the muted grey is #463b32, and the accent and the
   quality's colour, which the PC works out for the desktop's thicker veil, are 14% darker. In the dark, a well in the
   glass is 27% darker, for the light plate in it. Empty tiles and the best match are `--lit-fill`. Shadows are `--drop-ink` times `--drop-depth`
-  everywhere, so none of them is a black pool on a light page.
+  everywhere, so none of them is a black pool on a light page. What lies in a small even gap, as a plate does in its
+  well, has no light lip under it and no shadow that falls down in the light: both are read as part of the gap, and the
+  plate looks off its middle (owner, 2027-01-01).
 - **Readable, measured:** every text has WCAG's 4.5 to 1 over what is really behind it (large ones and the queue's
   played songs 3 to 1), in both looks, with a colourful, a white, a pale and a black cover, and on the glass with a
   plain white or black sleeve lying behind all of it: `node scripts/smoke/phone/contrast.mjs`.
@@ -2210,16 +2214,17 @@ differ, this text is what was built.
   the progress.
 - **Making room:** as the page scrolls down, the pill sinks and the cover crosses to the right, shrinks to 56px and
   takes the bar in. It ends as a record (or a sleeve) in a 5px glass rim with the progress as a ring, 26px from the
-  right edge, because the phone takes swipes that start within some 30px of it as Back. Scrolling up, the top and the
-  end of a page bring everything back; half way it settles by itself.
+  right edge, because the phone takes swipes that start within some 30px of it as Back. Scrolling up and the top
+  of a page bring everything back; at the end of a page it stays as it is. Half way it settles by itself.
 - **Gestures:** on the cover that stays, right is next, left previous, down brings the tabs back, up or a tap opens the
   player. The small player swipes sideways the same way. A swipe across a tab's own page changes the tab, and the page
   beside comes along. Each has a key that does the same.
 - **The player** grows out of the small one over the page and follows the finger (480ms open, 360ms closed), and goes
   back the same way, by its chevron or by Back. In it a finger that goes down pulls it closed, wherever it started; up
   brings the queue, sideways changes the track. Only a turn on the outer part of the cover is something else (its
-  volume), and the queue and the lyrics scroll. Messages are at the top while the big cover is there
-  or a sheet is open; over the queue they are at the bottom, so that the thumb reaches *Undo* and *Open*.
+  volume), and the queue and the lyrics: they scroll, and sideways goes from one to the other. Messages are at the top
+  while the big cover is there or a sheet is open; over the queue they are right over its keys, so that the thumb reaches
+  *Undo* and *Open*.
 - **What is in it,** from the top: the chevron, where it plays over the quality line, ⋯; the cover; the title (25px) and the
   heart; the casting line; the seek line; shuffle, previous, play (72px), next, repeat; the error line; the tile *Up
   next*, *Lyrics* and the moon. All of it is drawn ahead of time, and rises 36px as the player opens, from the bottom up.
@@ -2316,19 +2321,30 @@ differ, this text is what was built.
 - **OxiTide's playlists** are a page like any other playlist: the cover head with the first song's cover, *OxiTide*,
   the count and the length. A song whose source is off, or whose drive is away, stays in its place at 50%, *Unavailable*.
   *Add to playlist* lists OxiTide's first and TIDAL's under their own headings; for a file there are only OxiTide's.
-- **Queue and lyrics** come up inside the player: the cover parks small at the top with the title, play and next, and a
-  well chooses between the two. Beside the well are *Show current track* and ⋯, whose sheet has *Save as playlist…* and
-  *Clear what comes next*, which asks first. Taking a row out offers *Undo* for 6s. The chevron, Back and a finger down go back to the cover first. The tile *Up next* says
-  what the engine plays next, repeat included, or that the queue ends.
+- **Queue and lyrics** come up inside the player: the cover parks small at the top with the title, play and next, and the
+  two lie side by side under it, the queue at the left. A finger sideways anywhere on them takes the other one along
+  (300ms after a tap), and only gives a little at either end; on the parked cover's row and the player's top it changes
+  the track.
+  - **The keys** lie over the lists' lower end, where the thumb is: *Queue* and *Lyrics* on a glass pill at the bottom
+    right, 54px high, 10px from both edges, with the plate under the chosen word 4px from the pill on every side. At its
+    left is a second pill of 46px keys for the queue, ⋯ and *Show current track*; in the lyrics it is gone. What has no
+    room beside the words (German at 360px, large text) is in a row over them. They come up with the lists and do not
+    fade, because glass in something that fades has nothing behind it. The lists end above them (`--keys`, measured) and
+    go out under a shade of the room's colour (`--remote-shade`, from 94% at the bottom to clear 46px over the keys). It
+    is no mask on the list: with one Firefox drew half as many frames while it scrolled.
+  - ⋯ opens a sheet with *Save as playlist…* and *Clear what comes next*, which asks first. Taking a row out (×) offers
+    *Undo* for 6s. The chevron, Back and a finger down on the parked cover go back to the cover first.
+  - The tile *Up next* says what the engine plays next, repeat included, or that the queue ends.
 - **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 43% (light 62%). A tap on
-  a line plays from there. A finger that scrolls stops the following, and so do keys that go to a line, or the next line
-  sung would take theirs off the screen. The key *Follow the song* takes it up again.
+  a line plays from there. A finger that scrolls stops the following (one that goes sideways does not), and so do keys that go to a line, or
+  the next line sung would take theirs off the screen. *Follow the song*, a raised key at the left of *Queue* and
+  *Lyrics*, takes it up again.
 - **Queue** (`remote/components/QueuePanel.svelte`): scrolls in a box of its own, and opens scrolled to the playing row (one row
   of context above it), and follows it to the next track only while that row was on screen, as
   the desktop rail does; a listener who scrolled away is left there. The playing row has a
   `--surface-2` wash (light: 9% accent), a 3px accent bar on its left edge, an accent title and the `disc-3` mark
   over its cover on a `--bg` scrim (turning in 60 steps a turn while the PC plays, still when
-  paused or with reduced motion). Played rows fade to 60%, in the light to 76% (cover, text, time), as the
+  paused or with reduced motion). Played rows fade to 63%, in the light to 76% (cover, text, time), as the
   desktop rail's do.
 - **Volume** (`volumeTurn.ts`, `volume.svelte.ts`): a turn of the finger round the outer part of the cover (from 30% of
   its width out, and 24px beside it), either way and from anywhere; 62% of the cover's width along the turn is all of

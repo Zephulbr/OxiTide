@@ -90,7 +90,7 @@ From sources, not tried on the owner's phone:
 | # | Decision |
 |---|---|
 | RM2-D10 | **The small player** is a 76 px cover with a glass bar of the same height coming out of it to the right: title, artist, Play and Next. Its lit top edge is the progress. While the PC casts, the artist's line says where it plays, as today. |
-| RM2-D11 | **It makes room as you scroll down,** with the finger: the tabs sink, the cover crosses to the right and takes the glass in. A small scroll up, the top or the end of the page brings it back. Let go half way and it settles by itself. |
+| RM2-D11 | **It makes room as you scroll down,** with the finger: the tabs sink, the cover crosses to the right and takes the glass in. A small scroll up or the top of the page brings it back. At the end of a page it stays as it is; until the owner's look at phases 5 and 6 it came back there. Let go half way and it settles by itself. |
 | RM2-D12 | **What stays is the cover alone,** at the bottom right: a small record that turns while music plays, or a square sleeve (RM2-D17), with the progress as a ring. |
 | RM2-D13 | **Swipes on the cover that stays:** right = next, left = previous, down = tabs and player return with the finger, up or a tap = the player. The full small player swipes sideways the same way. A skip shows its icon on the cover and the new track's name in a short message. |
 | RM2-D14 | **A swipe back always goes to the previous track,** because it shows it coming. It uses `queue_jump` to the row before, not `prev`. On the first track it springs back. The ⏮ key keeps the PC's rule (over 3 s it starts the track again). |
@@ -105,7 +105,8 @@ From sources, not tried on the owner's phone:
 | RM2-D18 | **Volume is a turn on the cover.** Turning a finger round the outer part of it changes the level; 62 % of the cover's width is all of it. A thin line shows the level only then, and the number is on the record's label. A quick finger there is a swipe, not a turn. A tap shows − and + (2 % each) and mute; arrow keys step 5 %. The first time, the line shows itself with a tip. At a fixed volume it says so and does nothing. |
 | RM2-D19 | **A swipe on the big cover** changes the track: right = next, left = previous (RM2-D14). The record leaves and the next one follows from the other side. A key is the other way round, since no finger takes the record along: ⏭, and a track that ends by itself, bring the next one in from the right, ⏮ the one before from the left (owner, 2026-12-31). |
 | RM2-D20 | **The seek line is flat** and becomes a wave under the finger, with the time above it. The PC hears the new position when the finger lifts. |
-| RM2-D21 | **The queue and the lyrics open inside the player.** The cover parks small at the top, with its controls, and the list takes the rest. A tile under the main controls shows what is next and opens the queue. |
+| RM2-D21 | **The queue and the lyrics open inside the player.** The cover parks small at the top, with its controls, and the list takes the rest. A tile under the main controls shows what is next and opens the queue. How to go from one to the other is RM2-D36. |
+| RM2-D36 | **The queue and the lyrics lie side by side** (owner, after the look at phases 5 and 6). A swipe sideways anywhere on them goes from one to the other, with the finger. The parked cover, its keys and the player's top still skip songs. *Queue / Lyrics* is at the bottom right, under the thumb, and at its left is what belongs to the one that shows: ⋯ and *Show current track*, or *Follow the song*. The list fades out under them. A row goes by its ×: pulling it to the left, as in the mock-up, was never built and would be in this swipe's way. |
 | RM2-D22 | **Nothing the page does today is lost:** heart, shuffle, repeat, quality, bit-perfect and DSP badges, the casting line and *Stop*, the error line and *Retry*, dragging and jumping in the queue, Autoplay's label. |
 
 ### Pages
@@ -151,6 +152,7 @@ gesture code.
 | Search bar | 52 high, 10 over the player; at the bottom 56 high, and 97 are free at its right for the cover that stays |
 | Back on a page | 52, 8 from the top and 10 from the left |
 | A page's keys | the search bar's place and height; 46 a key, ending at the right; opened, as wide as the search bar |
+| *Queue / Lyrics* and the keys beside it | 54 high, 10 from the bottom and the right; the plate 4 from every side |
 | Side margin of a page | 16 |
 
 **Gestures.** A finger decides after 8 px, for the longer direction. "Quick" is the speed over the last 100 ms.
@@ -163,10 +165,9 @@ gesture code.
 | Small player: next / previous | 44 | 0.45 px/ms and 20 |
 | Big cover: next / previous | 80 | 0.45 px/ms and 20 |
 | Player up / down, queue up / down | half way | 0.35 px/ms |
-| Tab to tab | 28 % of the width | 0.35 px/ms and 24 |
+| Tab to tab, the queue to the lyrics | 28 % of the width | 0.35 px/ms and 24 |
 | Search bar: source | 44 | 0.4 px/ms and 14 |
 | Song pulled right: play next | 84 | 0.5 px/ms and 40 |
-| Queue row pulled left: remove | 110 | 0.5 px/ms and 40 |
 | Hold a song | 480 ms | |
 
 **Who gets the finger,** when two could: a control under it, then a shelf or chips that scroll sideways, then a song
@@ -223,6 +224,8 @@ browser.
 | Play on *Tracks* and *Recent* turns into Pause | It always plays the list | They hold most of what plays from elsewhere, so it would say Pause nearly always |
 | TIDAL and Local each have their last searches | One list for both | What one lacks is looked for in the other |
 | Play, Shuffle, ⋯ and the filter are in the page, the top bar has two pieces | They are in one bar at the bottom | RM2-D34 |
+| The bottom comes back at the end of a page | It stays as it is | RM2-D11 |
+| *Queue / Lyrics* is over the list, and a queue row pulled left goes | It is at the bottom right; a swipe to the left goes to the lyrics, × removes a row | RM2-D36 |
 | Dark only | Dark and light, with a choice in *Remote settings* | RM2-D33, D35 |
 | Dark | Dark and light | F9 |
 | English, written in it | `t()`, in every language | |
@@ -232,7 +235,7 @@ browser.
 - **PC:** without a phone nothing runs, as before. With one, a state costs one more read of the config and the timer.
   Changing tabs asks the PC for less than today, since the pages stay loaded.
 - **Phone:** while a finger moves, only `transform`, `opacity` and `clip-path` change, except that the small player's
-  glass also changes its size while the bottom makes room. At most three blurred surfaces lie over a scrolling page (the tabs, the search bar or a page's keys, and the small player), and Back at the top of a page that is not a tab. The page under the open player is not drawn, and shelves off the screen are skipped
+  glass also changes its size while the bottom makes room. At most three blurred surfaces lie over a scrolling page (the tabs, the search bar or a page's keys, and the small player), and Back at the top of a page that is not a tab. Over the queue there are two (its keys). The page under the open player is not drawn, and shelves off the screen are skipped
   (`content-visibility`). The record stops when paused, hidden or covered.
 - The room behind the pages is blurred once per cover, on a small canvas, not in every frame, and stops drifting while
   something scrolls. `pc.mjs --measure` counts a phone's frames, with one part of the page off at a time.
