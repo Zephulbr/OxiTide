@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use oxitide_core::StreamPlan;
 
@@ -14,6 +14,15 @@ use crate::retry::Backoff;
 
 pub trait Fetcher: Send + Sync + 'static {
     fn get(&self, url: &str) -> Result<Vec<u8>>;
+
+    /// `get`, given up soon after `cancelled` turns true, so a track the
+    /// listener left stops using the connection the next one needs. The error
+    /// is then of no interest: the caller checks the flag. A fetcher that
+    /// cannot stop part-way runs the request to its end.
+    fn get_unless(&self, url: &str, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>> {
+        let _ = cancelled;
+        self.get(url)
+    }
 }
 
 pub struct HttpFetcher {
@@ -23,6 +32,13 @@ pub struct HttpFetcher {
 /// Cap on unconsumed buffered bytes; the downloader waits for the decoder to
 /// catch up before fetching another segment.
 pub const MAX_BUFFERED_BYTES: usize = 2 * 1024 * 1024;
+
+/// The longest one segment's body may take. The client's own timeout counts
+/// from each read, so a trickle would never reach it.
+const BODY_LIMIT: Duration = Duration::from_secs(30);
+
+/// Bytes read from a response between two looks at the cancel flag.
+const READ_CHUNK: usize = 64 * 1024;
 
 impl HttpFetcher {
     pub fn new() -> Result<Self> {
@@ -80,10 +96,46 @@ impl Default for HttpFetcher {
     }
 }
 
+/// Read a response body in pieces and give up between two of them once
+/// `cancelled`. Dropping the unread response closes its connection, which is
+/// what frees the bandwidth: a hi-res segment is several MB.
+fn read_body(
+    mut resp: reqwest::blocking::Response,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>> {
+    let started = Instant::now();
+    let mut body = Vec::new();
+    let mut chunk = vec![0; READ_CHUNK];
+    loop {
+        if cancelled() {
+            return Err(Error::Fetch("cancelled".into()));
+        }
+        if started.elapsed() >= BODY_LIMIT {
+            return Err(Error::Fetch("the segment took too long to arrive".into()));
+        }
+        match resp.read(&mut chunk) {
+            Ok(0) => return Ok(body),
+            Ok(n) => body.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            // reqwest hands its own error over inside an `io::Error`.
+            Err(e) => {
+                return Err(Error::Fetch(match e.downcast::<reqwest::Error>() {
+                    Ok(e) => describe(e),
+                    Err(e) => e.kind().to_string(),
+                }))
+            }
+        }
+    }
+}
+
 impl Fetcher for HttpFetcher {
+    fn get(&self, url: &str) -> Result<Vec<u8>> {
+        self.get_unless(url, &|| false)
+    }
+
     /// One attempt. 429 and 5xx are `Fetch` (worth retrying); any other
     /// non-success is `FetchRejected` (the URL itself is no good).
-    fn get(&self, url: &str) -> Result<Vec<u8>> {
+    fn get_unless(&self, url: &str, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>> {
         let resp = self
             .client
             .get(url)
@@ -101,9 +153,7 @@ impl Fetcher for HttpFetcher {
                 Error::FetchRejected(message)
             });
         }
-        resp.bytes()
-            .map(|b| b.to_vec())
-            .map_err(|e| Error::Fetch(describe(e)))
+        read_body(resp, cancelled)
     }
 }
 
@@ -347,8 +397,9 @@ impl StreamBuffer {
 fn get_with_retry(fetcher: &dyn Fetcher, url: &str, buffer: &StreamBuffer) -> Result<Vec<u8>> {
     let mut backoff = Backoff::quick();
     loop {
-        match fetcher.get(url) {
+        match fetcher.get_unless(url, &|| buffer.is_cancelled()) {
             Ok(bytes) => return Ok(bytes),
+            Err(e) if buffer.is_cancelled() => return Err(e),
             Err(e @ Error::FetchRejected(_)) => return Err(e),
             Err(e) => {
                 let Some(wait) = backoff.next_wait() else {
@@ -727,8 +778,10 @@ fn fetch_recovering(
                 }
             }
         }
-        let error = match fetcher.get(&urls[index]) {
+        let error = match fetcher.get_unless(&urls[index], &|| buffer.is_cancelled()) {
             Ok(bytes) => break Ok(bytes),
+            // The track was left, not the network lost.
+            Err(e) if buffer.is_cancelled() => break Err(e),
             Err(e) => e,
         };
         let rejected = matches!(error, Error::FetchRejected(_));
@@ -1450,6 +1503,62 @@ mod tests {
             buf.read_at(0, &mut out).is_err(),
             "a cancel must stop readers at once"
         );
+    }
+
+    /// A one-request HTTP server that promises `length` bytes and hands the
+    /// connection to `body`. wiremock cannot send a body slowly or cut it.
+    fn serve_once<T: Send + 'static>(
+        length: usize,
+        body: impl FnOnce(&mut std::net::TcpStream) -> T + Send + 'static,
+    ) -> (String, std::sync::mpsc::Receiver<T>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/seg?token=secret", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = socket.read(&mut [0; 4096]);
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+            socket.write_all(head.as_bytes()).unwrap();
+            let _ = tx.send(body(&mut socket));
+        });
+        (url, rx)
+    }
+
+    /// Issue #136: the segment of a track the listener had left was still
+    /// downloaded to its end, on the connection the new track needed.
+    #[test]
+    fn a_cancelled_segment_closes_its_connection() {
+        const LENGTH: usize = 64 * 1024 * 1024;
+        let (url, sent) = serve_once(LENGTH, |socket| {
+            let mut sent = 0;
+            while sent < LENGTH && socket.write_all(&[0; 16 * 1024]).is_ok() {
+                sent += 16 * 1024;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            sent
+        });
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = cancelled.clone();
+        let download = std::thread::spawn(move || {
+            HttpFetcher::new()
+                .unwrap()
+                .get_unless(&url, &|| flag.load(Ordering::SeqCst))
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!download.is_finished());
+        cancelled.store(true, Ordering::SeqCst);
+        assert!(download.join().unwrap().is_err());
+        let sent = sent.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(sent < LENGTH, "the whole segment was still sent");
+    }
+
+    #[test]
+    fn a_segment_cut_short_is_an_error_that_hides_its_link() {
+        let (url, _sent) = serve_once(1000, |socket| socket.write_all(b"only this"));
+        match HttpFetcher::new().unwrap().get(&url) {
+            Err(Error::Fetch(message)) => assert!(!message.contains("secret"), "{message}"),
+            other => panic!("expected a fetch error, got {other:?}"),
+        }
     }
 
     #[test]

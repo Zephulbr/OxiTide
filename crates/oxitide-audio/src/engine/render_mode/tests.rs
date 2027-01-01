@@ -1151,6 +1151,56 @@ fn every_queue_edit_reaches_queue_changed_with_a_bumped_rev() {
     }
 }
 
+/// Issue #136: the content filters check the queue while it plays, on a
+/// device too.
+#[test]
+fn blocked_tracks_leave_the_queue_on_the_device() {
+    let blocked = |ids: &[u64]| {
+        ids.iter()
+            .copied()
+            .map(TrackRef::tidal)
+            .collect::<HashSet<_>>()
+    };
+    let rig = Rig::new();
+    rig.restore(vec![item(1)], 0, 0);
+    let (renderer, _sender) = rig.cast();
+    rig.engine
+        .handle(EngineCmd::PlayContext {
+            items: vec![item(1), item(2), item(3), item(4), local("a")],
+            start: 1,
+        })
+        .unwrap();
+    let last_queue = || renderer.queue_changes().pop().expect("a queue change");
+
+    // Upcoming and earlier tracks go, and playback is left alone.
+    renderer.clear();
+    rig.engine.remove_tracks(&blocked(&[1, 4])).unwrap();
+    assert_eq!(renderer.calls().len(), 1, "{:?}", renderer.calls());
+    let (ids, rev, current) = last_queue();
+    assert_eq!(ids, vec!["tidal:2", "tidal:3", "local:a"]);
+    assert_eq!((rev, current), (rig.state().queue_rev, Some(0)));
+
+    // The playing one gives way to the next, and the device drops it as well.
+    renderer.clear();
+    rig.engine.remove_tracks(&blocked(&[2])).unwrap();
+    assert!(renderer.calls().contains(&Call::Select(1)));
+    assert!(!renderer.calls().contains(&Call::Pause));
+    let (ids, rev, current) = last_queue();
+    assert_eq!(ids, vec!["tidal:3", "local:a"]);
+    assert_eq!((rev, current), (rig.state().queue_rev, Some(0)));
+    assert!(rig.state().playing);
+
+    // Only a local file follows, which the device cannot play: it pauses, and
+    // the blocked track leaves the queue all the same.
+    renderer.clear();
+    rig.engine.remove_tracks(&blocked(&[3])).unwrap();
+    assert!(renderer.calls().contains(&Call::Pause));
+    assert_eq!(last_queue().0, vec!["local:a"]);
+    let state = rig.state();
+    assert!(!state.playing);
+    assert_eq!(state.current_index, Some(0));
+}
+
 #[test]
 fn ended_ends_the_queue_as_a_local_end_does() {
     let rig = Rig::new();

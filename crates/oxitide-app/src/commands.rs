@@ -3918,15 +3918,73 @@ async fn queue_items_from_page_items(
     Ok(out)
 }
 
-/// Fetch the requested tracks and filter them; kept for the id-only path.
+/// Fetch the requested tracks and filter them for a play from `start`; kept
+/// for the id-only path.
 async fn resolve_playable_items(
     client: &TidalClient,
     ids: &[u64],
+    start: usize,
     flags: Option<&crate::track_flags::TrackFlagsStore>,
     content: &crate::config::ContentConfig,
 ) -> Result<(Vec<QueueItem>, Vec<u64>), Error> {
     let items = queue_items_from_ids(client, ids, flags).await?;
-    filter_playable_items(client, ids, items, flags, content).await
+    filter_items_for_play(client, ids, start, items, flags, content).await
+}
+
+/// Filter a list a play starts from: only the first song's AI flag is waited
+/// for (`TrackFlagsStore::check_start`), the rest is filtered as far as known
+/// and `sweep_queue` checks it while it plays (issue #136).
+async fn filter_items_for_play(
+    client: &TidalClient,
+    ids: &[u64],
+    start: usize,
+    items: Vec<QueueItem>,
+    flags: Option<&crate::track_flags::TrackFlagsStore>,
+    content: &crate::config::ContentConfig,
+) -> Result<(Vec<QueueItem>, Vec<u64>), Error> {
+    if let Some(store) = flags.filter(|_| content.block_ai) {
+        store.check_start(client, &tidal_refs(ids), start).await?;
+    }
+    Ok(keep_playable(ids, items, flags, content))
+}
+
+/// Check the queue that just started against the AI filter in the background
+/// and take the blocked tracks out: the current and upcoming ones first, then
+/// the earlier ones. A newer play replaces the check. Without a TIDAL login
+/// there is nothing to ask.
+fn sweep_queue(state: &State<'_, AppState>) {
+    let content = state.config().content;
+    if !content.block_ai {
+        return;
+    }
+    let (Some(store), Some(player), Ok(client)) =
+        (state.track_flags(), state.player(), require_client(state))
+    else {
+        return;
+    };
+    let now = player.engine.state();
+    let (earlier, upcoming) = now
+        .queue
+        .split_at(now.current_index.unwrap_or(0).min(now.queue.len()));
+    let ids: Vec<TrackRef> = upcoming
+        .iter()
+        .chain(earlier)
+        .map(|item| item.track_id.clone())
+        .collect();
+    // Weak: a sweep must not keep the engine alive when the app closes.
+    let player = std::sync::Arc::downgrade(&player);
+    let sweep = tauri::async_runtime::spawn(async move {
+        store
+            .sweep(&client, &ids, &content, |blocked| {
+                let Some(player) = player.upgrade() else {
+                    return false;
+                };
+                tracing::info!("content filters: {} tracks left the queue", blocked.len());
+                player.engine.remove_tracks(&blocked).is_ok()
+            })
+            .await;
+    });
+    state.set_filter_sweep(Some(sweep));
 }
 
 /// Apply the active content filters to already-resolved queue items. Unknown
@@ -3938,42 +3996,33 @@ pub(crate) async fn filter_playable_items(
     flags: Option<&crate::track_flags::TrackFlagsStore>,
     content: &crate::config::ContentConfig,
 ) -> Result<(Vec<QueueItem>, Vec<u64>), Error> {
-    if !content.block_explicit && !content.block_ai {
-        let kept_ids = items
-            .iter()
-            .filter_map(|item| item.track_id.tidal_id())
-            .collect();
-        return Ok((items, kept_ids));
+    if let Some(store) = flags.filter(|_| content.block_ai) {
+        store.enrich(client, &tidal_refs(ids)).await?;
     }
-    let refs: Vec<TrackRef> = ids.iter().map(|id| TrackRef::tidal(*id)).collect();
-    let known: std::collections::HashMap<TrackRef, crate::track_flags::TrackFlagEntry> = match flags
-    {
-        Some(store) => {
-            if content.block_ai {
-                store.enrich(client, &refs).await?;
-            }
-            store.known(&refs).into_iter().collect()
-        }
-        None => std::collections::HashMap::new(),
-    };
-    let mut kept_items = Vec::new();
-    let mut kept_ids = Vec::new();
-    for item in items {
-        // TIDAL's flags only; another source's ref is not blocked by them.
-        let entry = known.get(&item.track_id);
-        let blocked = crate::track_flags::is_blocked(
-            entry.and_then(|entry| entry.explicit),
-            entry.and_then(|entry| entry.ai),
-            content,
-        );
-        if !blocked {
-            if let Some(id) = item.track_id.tidal_id() {
-                kept_ids.push(id);
-            }
-            kept_items.push(item);
-        }
+    Ok(keep_playable(ids, items, flags, content))
+}
+
+/// `items` without the ones the active filters hide, and the ids kept.
+/// TIDAL's flags only; another source's item is not blocked by them.
+fn keep_playable(
+    ids: &[u64],
+    mut items: Vec<QueueItem>,
+    flags: Option<&crate::track_flags::TrackFlagsStore>,
+    content: &crate::config::ContentConfig,
+) -> (Vec<QueueItem>, Vec<u64>) {
+    if let Some(store) = flags.filter(|_| content.block_explicit || content.block_ai) {
+        let blocked = store.blocked(&tidal_refs(ids), content);
+        items.retain(|item| !blocked.contains(&item.track_id));
     }
-    Ok((kept_items, kept_ids))
+    let kept = items
+        .iter()
+        .filter_map(|item| item.track_id.tidal_id())
+        .collect();
+    (items, kept)
+}
+
+fn tidal_refs(ids: &[u64]) -> Vec<TrackRef> {
+    ids.iter().copied().map(TrackRef::tidal).collect()
 }
 
 /// Play a list of track ids (resolved server-side), replacing the queue.
@@ -3991,9 +4040,10 @@ pub async fn play_track_ids(
     let client = require_client(&state)?;
     let content = state.config().content;
     let store = state.track_flags();
-    let (items, kept_ids) = resolve_playable_items(&client, &ids, store.as_deref(), &content)
-        .await
-        .map_err(|e| state.fail_tidal(e))?;
+    let (items, kept_ids) =
+        resolve_playable_items(&client, &ids, start, store.as_deref(), &content)
+            .await
+            .map_err(|e| state.fail_tidal(e))?;
     if items.is_empty() {
         return Err("all tracks are hidden by your content filters".to_string());
     }
@@ -4005,7 +4055,9 @@ pub async fn play_track_ids(
         EngineCmd::PlayContext { items, start }
     };
     crate::perf::note_play_command();
-    player.engine.handle(cmd).map_err(|e| e.to_string())
+    player.engine.handle(cmd).map_err(|e| e.to_string())?;
+    sweep_queue(&state);
+    Ok(())
 }
 
 /// Play page-feed tracks, using embedded metadata and resolving only the
@@ -4028,9 +4080,10 @@ pub async fn play_page_items(
     let queue = queue_items_from_page_items(&client, &items, store.as_deref())
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    let (queue, kept_ids) = filter_playable_items(&client, &ids, queue, store.as_deref(), &content)
-        .await
-        .map_err(|e| state.fail_tidal(e))?;
+    let (queue, kept_ids) =
+        filter_items_for_play(&client, &ids, start, queue, store.as_deref(), &content)
+            .await
+            .map_err(|e| state.fail_tidal(e))?;
     if queue.is_empty() {
         return Err("all tracks are hidden by your content filters".to_string());
     }
@@ -4045,7 +4098,9 @@ pub async fn play_page_items(
         }
     };
     crate::perf::note_play_command();
-    player.engine.handle(cmd).map_err(|e| e.to_string())
+    player.engine.handle(cmd).map_err(|e| e.to_string())?;
+    sweep_queue(&state);
+    Ok(())
 }
 
 /// Start playing `items` at `start`. `shuffle` starts a fully shuffled
@@ -4072,7 +4127,9 @@ pub fn play_tracks(
         EngineCmd::PlayContext { items, start }
     };
     crate::perf::note_play_command();
-    player.engine.play(cmd).map_err(|e| e.to_string())
+    let context = player.engine.play(cmd).map_err(|e| e.to_string())?;
+    sweep_queue(&state);
+    Ok(context)
 }
 
 /// Add the rest of a context a play started from the rows it had loaded (a
@@ -4366,6 +4423,9 @@ pub fn set_block_ai(state: State<'_, AppState>, enabled: bool) -> Result<(), Str
     config.content.block_ai = enabled;
     config.save()?;
     state.set_config(config);
+    if !enabled {
+        state.set_filter_sweep(None);
+    }
     Ok(())
 }
 
@@ -4449,80 +4509,26 @@ pub async fn apply_content_filters(
     let Some(player) = state.player() else {
         return Ok(());
     };
-    let snapshot = player.engine.state();
-    if snapshot.queue.is_empty() {
+    let Some(store) = state.track_flags() else {
         return Ok(());
-    }
-    let refs: Vec<TrackRef> = snapshot
-        .queue
-        .iter()
-        .map(|item| item.track_id.clone())
-        .collect();
-    let entries = match state.track_flags() {
-        Some(store) => match require_client(&state) {
-            Ok(client) => store
-                .enrich(&client, &refs)
-                .await
-                .map_err(|e| state.fail_tidal(e))?,
-            Err(_) => store.known(&refs),
-        },
-        None => Vec::new(),
     };
-    let known: std::collections::HashMap<TrackRef, crate::track_flags::TrackFlagEntry> =
-        entries.into_iter().collect();
-    let blocked: Vec<bool> = snapshot
-        .queue
-        .iter()
-        .map(|item| {
-            let entry = known.get(&item.track_id);
-            crate::track_flags::is_blocked(
-                entry.and_then(|entry| entry.explicit),
-                entry.and_then(|entry| entry.ai),
-                &content,
-            )
-        })
-        .collect();
-    let outcome =
-        crate::track_flags::plan_prune(snapshot.queue.len(), snapshot.current_index, &blocked);
-    if outcome.remove.is_empty() {
+    let queue = player.engine.state().queue;
+    let refs: Vec<TrackRef> = queue.iter().map(|item| item.track_id.clone()).collect();
+    if refs.is_empty() {
         return Ok(());
     }
-    if outcome.current_removed {
-        let keep: Vec<QueueItem> = snapshot
-            .queue
-            .iter()
-            .zip(blocked.iter())
-            .filter(|(_, blocked)| !**blocked)
-            .map(|(item, _)| item.clone())
-            .collect();
-        if keep.is_empty() {
-            return player
-                .engine
-                .handle(EngineCmd::Clear)
-                .map_err(|e| e.to_string());
-        }
-        let start = outcome.new_current.unwrap_or(0);
-        let cmd = if snapshot.playing {
-            EngineCmd::PlayTracks { items: keep, start }
-        } else {
-            EngineCmd::RestoreSession {
-                items: keep,
-                start,
-                position_ms: 0,
-                shuffle: snapshot.shuffle,
-                repeat: snapshot.repeat,
-            }
-        };
-        player.engine.handle(cmd).map_err(|e| e.to_string())?;
-    } else {
-        for index in outcome.remove {
-            player
-                .engine
-                .handle(EngineCmd::Remove(index))
-                .map_err(|e| e.to_string())?;
-        }
+    // Signed out, the cached flags still apply.
+    if let Ok(client) = require_client(&state) {
+        store
+            .enrich(&client, &refs)
+            .await
+            .map_err(|e| state.fail_tidal(e))?;
     }
-    Ok(())
+    // By id, not by index: the queue may have changed during the lookup.
+    player
+        .engine
+        .remove_tracks(&store.blocked(&refs, &content))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -7726,7 +7732,7 @@ mod tests {
         let store = crate::track_flags::TrackFlagsStore::start(None);
         let client = tidal_client(&server);
         let (items, kept) =
-            resolve_playable_items(&client, &[1, 2], Some(&store), &content(true, false))
+            resolve_playable_items(&client, &[1, 2], 0, Some(&store), &content(true, false))
                 .await
                 .unwrap();
 
@@ -7797,7 +7803,7 @@ mod tests {
         let store = crate::track_flags::TrackFlagsStore::start(None);
         let client = tidal_client(&server);
         let (items, kept) =
-            resolve_playable_items(&client, &[1], Some(&store), &content(false, false))
+            resolve_playable_items(&client, &[1], 0, Some(&store), &content(false, false))
                 .await
                 .unwrap();
         assert_eq!(kept, vec![1]);
@@ -7831,7 +7837,7 @@ mod tests {
         let store = crate::track_flags::TrackFlagsStore::start(None);
         let client = tidal_client(&server);
         let (items, kept) =
-            resolve_playable_items(&client, &[1, 2], Some(&store), &content(false, true))
+            resolve_playable_items(&client, &[1, 2], 0, Some(&store), &content(false, true))
                 .await
                 .unwrap();
 
@@ -7856,7 +7862,7 @@ mod tests {
         let store = crate::track_flags::TrackFlagsStore::start(None);
         let client = tidal_client(&server);
         let (items, kept) =
-            resolve_playable_items(&client, &[1], Some(&store), &content(false, true))
+            resolve_playable_items(&client, &[1], 0, Some(&store), &content(false, true))
                 .await
                 .unwrap();
 

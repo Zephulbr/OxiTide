@@ -55,8 +55,8 @@ pub struct StreamMeta {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct PlaybackState {
     pub playing: bool,
-    /// True while playback lost the network and waits to resume the
-    /// current track where it stopped.
+    /// True while playback lost the network and waits to resume the current
+    /// track where it stopped, or a track is late to start (`SLOW_START`).
     pub buffering: bool,
     pub current: Option<QueueItem>,
     pub current_index: Option<usize>,
@@ -239,6 +239,10 @@ struct BeatJobs {
 /// track never buffers in memory without limit.
 const PREFETCH_BUFFERS: usize = 96;
 
+/// A track with no audio this long after it was due shows as waiting
+/// (`PlaybackState.buffering`), and its start is logged as a slow one.
+const SLOW_START: Duration = Duration::from_secs(1);
+
 /// Playback lost the network and is waiting to resume the current track;
 /// the waits follow `retry::Backoff::network`.
 struct Reconnect {
@@ -340,7 +344,7 @@ struct Inner {
     /// Set while playback waits for the network (`PlaybackState.buffering`).
     reconnect: Mutex<Option<Reconnect>>,
     /// The current track ran out of audio while its download waits for the
-    /// network (also `PlaybackState.buffering`).
+    /// network, or is slow to start (also `PlaybackState.buffering`).
     stream_stalled: AtomicBool,
     /// `PlaybackState.ended`.
     ended: AtomicBool,
@@ -981,6 +985,67 @@ impl Engine {
         applied
     }
 
+    /// Take every track in `ids` out of the queue (the content filters found
+    /// them blocked). A blocked current track gives way to the next kept one,
+    /// or the previous one at the end of the queue; a paused queue stays
+    /// paused.
+    pub fn remove_tracks(&self, ids: &HashSet<TrackRef>) -> Result<()> {
+        let (changed, blocked, index, playing, items) = self.edit_queue(|q| {
+            let changed = q.remove_tracks(ids);
+            let blocked = q.current().is_some_and(|item| ids.contains(&item.track_id));
+            (
+                changed,
+                blocked,
+                q.current_index().unwrap_or(0),
+                q.is_playing(),
+                q.shared_items(),
+            )
+        });
+        if !blocked {
+            if changed {
+                self.emit(EngineEvent::State(self.state()));
+            }
+            return Ok(());
+        }
+        if playing && index + 1 < items.len() {
+            // The queue stays the same context, so a list still loading can
+            // add its rest.
+            self.handle(EngineCmd::Next)?;
+            let (left, playing) = self.edit_queue(|q| (q.remove_tracks(ids), q.is_playing()));
+            self.emit(EngineEvent::State(self.state()));
+            // A cast with only local files to follow stops on the blocked
+            // track instead of moving on: take it out of the paused queue.
+            if left || playing {
+                return Ok(());
+            }
+            return self.remove_tracks(ids);
+        }
+        let kept: Vec<QueueItem> = items
+            .iter()
+            .filter(|item| !ids.contains(&item.track_id))
+            .cloned()
+            .collect();
+        drop(items);
+        if kept.is_empty() {
+            return self.handle(EngineCmd::Clear);
+        }
+        let start = index.min(kept.len() - 1);
+        if playing {
+            return self.handle(EngineCmd::PlayTracks { items: kept, start });
+        }
+        let (shuffle, repeat) = {
+            let q = self.inner.queue.lock().unwrap();
+            (q.shuffle(), q.repeat())
+        };
+        self.handle(EngineCmd::RestoreSession {
+            items: kept,
+            start,
+            position_ms: 0,
+            shuffle,
+            repeat,
+        })
+    }
+
     pub fn handle(&self, cmd: EngineCmd) -> Result<()> {
         // While casting, the renderer takes the command (`render_mode`);
         // otherwise it runs here exactly as before.
@@ -1224,7 +1289,8 @@ impl Engine {
         let fallback = *self.inner.exclusive_fallback.lock().unwrap();
         let generation = self.inner.generation.load(Ordering::SeqCst);
         let mut stream = start_track(&self.inner, item, mode, generation, None);
-        let start = wait_for_info(&self.inner, &mut stream, generation)?;
+        let mut clock = StartClock::new(&self.inner, &stream, generation, Instant::now());
+        let start = wait_for_info(&self.inner, &mut stream, generation, &mut clock)?;
         *self.inner.stream_meta.lock().unwrap() = Some(start.meta.clone());
         let spec = AudioOutputSpec {
             device_id: self.output_device(),
@@ -1283,6 +1349,124 @@ struct TrackStream {
     /// The stream info seen while pre-reading, and the sample frames queued.
     pending_info: Option<StreamInfo>,
     pending_frames: u64,
+    stages: Arc<StartStages>,
+}
+
+/// What a track's producer has got through, for its [`StartClock`].
+#[derive(Default)]
+struct StartStages {
+    /// When the source answered with where the audio is (or failed to). Never
+    /// set for a stored copy that starts without waiting for the answer.
+    resolved: OnceLock<Instant>,
+    /// Where the audio is read from; `None` for a download.
+    stored: Mutex<Option<&'static str>>,
+}
+
+impl StartStages {
+    fn read_from(&self, stored: Option<&'static str>) {
+        *self.stored.lock().unwrap() = stored;
+    }
+}
+
+/// Times one track's start, from when it was due (a play, a skip, a seek, the
+/// end of the track before it) to its first audio, and logs it. A slow start
+/// is a warning that says what took the time, so a pasted diagnostics report
+/// answers it (issue #136); no track id there, reports get posted in public.
+struct StartClock<'a> {
+    inner: &'a Inner,
+    generation: u64,
+    track_id: TrackRef,
+    due: Instant,
+    stages: Arc<StartStages>,
+    /// Spent opening the output device.
+    output: Duration,
+    paused: bool,
+    started: bool,
+}
+
+impl<'a> StartClock<'a> {
+    fn new(inner: &'a Inner, stream: &TrackStream, generation: u64, due: Instant) -> Self {
+        Self {
+            inner,
+            generation,
+            track_id: stream.item.track_id.clone(),
+            due,
+            stages: stream.stages.clone(),
+            output: Duration::ZERO,
+            paused: false,
+            started: false,
+        }
+    }
+
+    /// The track before this one was still heard until now.
+    fn restart(&mut self) {
+        self.due = Instant::now();
+    }
+
+    /// Nobody waits for a paused track: it is due again once playback resumes.
+    fn follow_pause(&mut self) {
+        if self.inner.paused.load(Ordering::SeqCst) {
+            self.paused = true;
+        } else if std::mem::take(&mut self.paused) {
+            self.restart();
+        }
+    }
+
+    fn is_late(&self) -> bool {
+        !self.started && !self.paused && self.due.elapsed() >= SLOW_START
+    }
+
+    /// How long the start may still take before it is late.
+    fn until_late(&self) -> Option<Duration> {
+        (!self.started && !self.paused)
+            .then(|| SLOW_START.saturating_sub(self.due.elapsed()))
+            .filter(|left| !left.is_zero())
+    }
+
+    fn audio_started(&mut self) {
+        if self.started {
+            return;
+        }
+        let (total, stages) = self.report();
+        if self.is_late() {
+            tracing::warn!("slow start: {total} ms to the first audio ({stages})");
+        } else {
+            tracing::info!("track {} started in {total} ms ({stages})", self.track_id);
+        }
+        self.started = true;
+    }
+
+    /// Milliseconds since the track was due, and where they went.
+    fn report(&self) -> (u128, String) {
+        let total = self.due.elapsed();
+        let stored = *self.stages.stored.lock().unwrap();
+        let resolve = match (self.stages.resolved.get(), stored) {
+            // A preloaded track was resolved before it was due.
+            (Some(at), _) => at.saturating_duration_since(self.due),
+            (None, Some(_)) => Duration::ZERO,
+            (None, None) => return (total.as_millis(), "still asking for the track".into()),
+        };
+        let audio = total.saturating_sub(resolve + self.output);
+        let stages = format!(
+            "resolve {} ms, {} {} ms, output {} ms",
+            resolve.as_millis(),
+            stored.unwrap_or("download"),
+            audio.as_millis(),
+            self.output.as_millis()
+        );
+        (total.as_millis(), stages)
+    }
+}
+
+impl Drop for StartClock<'_> {
+    /// A listener who gives up on a slow start must leave a trace of it too.
+    /// An error has its own log line and does not move the generation.
+    fn drop(&mut self) {
+        if self.is_late() && self.inner.generation.load(Ordering::SeqCst) != self.generation {
+            let (total, stages) = self.report();
+            tracing::warn!("slow start: left after {total} ms without audio ({stages})");
+        }
+    }
 }
 
 impl TrackStream {
@@ -1299,19 +1483,22 @@ impl TrackStream {
     }
 
     /// Pre-read up to `seconds` of decoded audio without blocking. Events stay
-    /// queued in order, so nothing changes for the eventual consumer.
-    fn prefill(&mut self, seconds: f64) {
+    /// queued in order, so nothing changes for the eventual consumer. False
+    /// while more of the opening is still to come.
+    fn prefill(&mut self, seconds: f64) -> bool {
         loop {
             if let Some(info) = self.pending_info {
                 if self.pending_frames as f64 >= seconds * info.sample_rate as f64 {
-                    return;
+                    return true;
                 }
             }
             if matches!(self.pending.back(), Some(Err(_))) {
-                return;
+                return true;
             }
-            let Ok(event) = self.rx.try_recv() else {
-                return;
+            let event = match self.rx.try_recv() {
+                Ok(event) => event,
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => return true,
             };
             match &event {
                 Ok(StreamEvent::Info(start)) => self.pending_info = Some(start.info),
@@ -1461,6 +1648,7 @@ fn start_track_ranked(
     let cache_key = Arc::new(Mutex::new(None));
     let reader = Arc::new(Mutex::new(None));
     let refused = Arc::new(AtomicBool::new(false));
+    let stages = Arc::new(StartStages::default());
     let stream = TrackStream {
         item: item.clone(),
         rx,
@@ -1472,6 +1660,7 @@ fn start_track_ranked(
         pending: VecDeque::new(),
         pending_info: None,
         pending_frames: 0,
+        stages: stages.clone(),
     };
     let decode_inner = inner.clone();
     let item = item.clone();
@@ -1489,6 +1678,7 @@ fn start_track_ranked(
                     &tx,
                     &cache_key,
                     refused,
+                    &stages,
                 )
             {
                 return;
@@ -1504,6 +1694,7 @@ fn start_track_ranked(
                 cache_key,
                 ticket,
                 reader,
+                stages,
             )
         });
     if let Err(e) = spawned {
@@ -1594,6 +1785,7 @@ fn decode_track(
     cache_key_slot: Arc<Mutex<Option<CacheKey>>>,
     ticket: AheadTicket,
     reader_slot: Arc<Mutex<Option<ReadAheadControl>>>,
+    stages: Arc<StartStages>,
 ) {
     let quality = *inner.quality.lock().unwrap();
     fire_perf(
@@ -1602,13 +1794,15 @@ fn decode_track(
             track_id: item.track_id.clone(),
         },
     );
-    let resolved = inner
-        .resolver
-        .resolve(&item.track_id, quality)
-        .map_err(Error::Source);
-    let plan = match resolved.and_then(playable_from_resolved) {
+    let resolved = inner.resolver.resolve(&item.track_id, quality);
+    let _ = stages.resolved.set(Instant::now());
+    let plan = match resolved
+        .map_err(Error::Source)
+        .and_then(playable_from_resolved)
+    {
         Ok(Playable::Plan(plan)) => plan,
         Ok(Playable::File(file)) => {
+            stages.read_from(Some("file"));
             // Local files take no run-ahead slot: the AheadGate is for downloads.
             drop(ticket);
             decode_local(
@@ -1625,6 +1819,8 @@ fn decode_track(
         }
         Err(e) => {
             let e = if e.is_transient() {
+                // The offline copy, if any; without one this start fails.
+                stages.read_from(Some("cache"));
                 match play_cached_offline(
                     &inner,
                     &item,
@@ -1697,11 +1893,13 @@ fn decode_track(
     match &cache_key {
         Some(key) => match inner.cache.lookup(key) {
             Some(path) => {
+                stages.read_from(Some("cache"));
                 if play_entry(
                     &inner, &item, mode, generation, seek_ms, &tx, key, &path, &plan,
                 ) {
                     return;
                 }
+                stages.read_from(None);
                 fire_perf(
                     &inner,
                     AudioPerfEvent::CacheMiss {
@@ -1800,6 +1998,7 @@ fn play_stored(
     tx: &SyncSender<Result<StreamEvent>>,
     cache_key_slot: &Arc<Mutex<Option<CacheKey>>>,
     refused: Arc<AtomicBool>,
+    stages: &StartStages,
 ) -> bool {
     if inner.ask_first.lock().unwrap().contains(&item.track_id) {
         return false;
@@ -1818,6 +2017,7 @@ fn play_stored(
     }
     *cache_key_slot.lock().unwrap() = Some(key.clone());
     inner.cache.protect(&key);
+    stages.read_from(Some("cache"));
     fire_perf(
         inner,
         AudioPerfEvent::ResolveStart {
@@ -1836,6 +2036,7 @@ fn play_stored(
         )
     };
     if !played {
+        stages.read_from(None);
         cache_key_slot.lock().unwrap().take();
         inner.cache.unprotect(&key);
     }
@@ -2356,15 +2557,21 @@ enum SessionOver {
     Shutdown,
 }
 
+/// How long `wait_for_stream_event` parks when nothing needs it sooner; only a
+/// safety net, as every event wakes it.
+const STREAM_PARK: Duration = Duration::from_secs(2);
+
 /// Wait until the producer queues a stream event, the session predicate says
-/// the session is over, or the engine is woken. The predicate runs while
-/// `wake_lock` is held, so a command that bumps the generation and notifies
-/// cannot slip between the check and the park. A bare wake returns
-/// `StreamWait::Woken`; a disconnected producer returns `Disconnected`.
+/// the session is over, the engine is woken, or `park` is over (`Woken` too).
+/// The predicate runs while `wake_lock` is held, so a command that bumps the
+/// generation and notifies cannot slip between the check and the park. A bare
+/// wake returns `StreamWait::Woken`; a disconnected producer returns
+/// `Disconnected`.
 fn wait_for_stream_event<T>(
     wake_lock: &Mutex<()>,
     wake: &Condvar,
     rx: &std::sync::mpsc::Receiver<T>,
+    park: Duration,
     session_over: impl Fn() -> Option<SessionOver>,
 ) -> StreamWait<T> {
     let guard = wake_lock.lock().unwrap();
@@ -2377,14 +2584,19 @@ fn wait_for_stream_event<T>(
     match rx.try_recv() {
         Ok(event) => StreamWait::Event(event),
         Err(std::sync::mpsc::TryRecvError::Empty) => {
-            let _ = wake.wait_timeout(guard, Duration::from_secs(2));
+            let _ = wake.wait_timeout(guard, park);
             StreamWait::Woken
         }
         Err(std::sync::mpsc::TryRecvError::Disconnected) => StreamWait::Disconnected,
     }
 }
 
-fn wait_for_info(inner: &Arc<Inner>, stream: &mut TrackStream, gen: u64) -> Result<StreamStart> {
+fn wait_for_info(
+    inner: &Arc<Inner>,
+    stream: &mut TrackStream,
+    gen: u64,
+    clock: &mut StartClock,
+) -> Result<StreamStart> {
     // A pre-read head already holds the info (and audio after it).
     while let Some(event) = stream.pending.pop_front() {
         match event {
@@ -2403,20 +2615,27 @@ fn wait_for_info(inner: &Arc<Inner>, stream: &mut TrackStream, gen: u64) -> Resu
                 None
             }
         };
-        match wait_for_stream_event(&inner.wake_lock, &inner.wake, &stream.rx, session_over) {
+        // Wake up in time to say that the track is late.
+        let park = clock.until_late().unwrap_or(STREAM_PARK).min(STREAM_PARK);
+        match wait_for_stream_event(
+            &inner.wake_lock,
+            &inner.wake,
+            &stream.rx,
+            park,
+            session_over,
+        ) {
             StreamWait::Superseded => return Err(Error::Output("playback superseded".into())),
             StreamWait::Shutdown => return Err(Error::Output("engine shut down".into())),
             StreamWait::Woken => {
-                publish_stall(inner, stream.is_stalled());
+                clock.follow_pause();
+                publish_stall(inner, stream.is_stalled() || clock.is_late());
                 continue;
             }
             StreamWait::Disconnected => {
                 return Err(Error::Decode("stream ended before any audio".into()))
             }
-            StreamWait::Event(Ok(StreamEvent::Info(start))) => {
-                publish_stall(inner, false);
-                return Ok(start);
-            }
+            // Not audio yet: a late track shows as waiting until that comes.
+            StreamWait::Event(Ok(StreamEvent::Info(start))) => return Ok(start),
             StreamWait::Event(Ok(StreamEvent::Samples(_))) => continue,
             StreamWait::Event(Err(e)) => return Err(e),
         }
@@ -2439,8 +2658,8 @@ fn file_failed(inner: &Arc<Inner>, error: &Error) {
     );
 }
 
-/// Publish whether the current track is starved by a download waiting for
-/// the network; emits a state event only on a change.
+/// Publish whether the current track is starved by a download waiting for the
+/// network, or late to start; emits a state event only on a change.
 fn publish_stall(inner: &Arc<Inner>, stalled: bool) {
     if inner.stream_stalled.swap(stalled, Ordering::SeqCst) != stalled {
         if stalled {
@@ -3216,6 +3435,7 @@ fn run_session(
     // in place by `switch_device`.
     mut device_version: u64,
 ) -> SessionOutcome {
+    let due = Instant::now();
     // A seek must not play the audio still buffered in the device ring. Flush
     // the open device instead of releasing it: reopening re-negotiates the
     // endpoint and makes exclusive-mode DACs re-lock (audible click/hiss).
@@ -3245,9 +3465,12 @@ fn run_session(
     // a fresh open); its lead reads low until it does.
     let mut refill = true;
     let mut stream = start_track(inner, first_item, mode, gen, seek_ms);
-    // Read before the prefetch starts, so an edit racing it is seen below.
-    let mut prefetch_key = upcoming_key(inner);
-    let mut prefetch = start_prefetch(inner, mode, gen);
+    let mut clock = StartClock::new(inner, &stream, gen, due);
+    // The next track is preloaded once the current one is heard: until then
+    // it would only take bandwidth from the audio the listener waits for
+    // (issue #136). `None`: not looked for yet.
+    let mut prefetch: Option<TrackStream> = None;
+    let mut prefetch_key: Option<(u64, RepeatMode)> = None;
     // The next track, set aside once its prefetch failed before any audio
     // (unavailable, a missing file); `prefetch` then decodes the track the
     // skip lands on, so the advance skips it without a gap. Cleared by any
@@ -3271,7 +3494,7 @@ fn run_session(
             return SessionOutcome::Superseded;
         }
         *inner.stream_meta.lock().unwrap() = None;
-        let start = match wait_for_info(inner, &mut stream, gen) {
+        let start = match wait_for_info(inner, &mut stream, gen, &mut clock) {
             Ok(start) => start,
             Err(_) if inner.generation.load(Ordering::SeqCst) != gen => {
                 return SessionOutcome::Superseded;
@@ -3307,6 +3530,8 @@ fn run_session(
                 };
                 match next {
                     Some(item) => {
+                        // Only the track after a set-aside one is decoding
+                        // already; the next preload waits for this one's audio.
                         stream = match prefetch.take() {
                             Some(prefetched) if prefetched.item.track_id == item.track_id => {
                                 prefetched
@@ -3314,7 +3539,8 @@ fn run_session(
                             _ => start_track(inner, &item, mode, gen, None),
                         };
                         dead_next = None;
-                        prefetch = start_prefetch(inner, mode, gen);
+                        prefetch_key = None;
+                        clock = StartClock::new(inner, &stream, gen, Instant::now());
                         continue;
                     }
                     None => {
@@ -3444,6 +3670,7 @@ fn run_session(
                         &mut |_| {},
                     ) {
                         Ok(true) => {
+                            clock.restart();
                             if let Some((_, at)) = last_write.as_mut() {
                                 *at = Instant::now();
                             }
@@ -3535,12 +3762,14 @@ fn run_session(
                     // The previous track ended on its own: play out its end.
                     drain_output(inner, output, gen);
                     // The gap is the silence after it, not the drain.
+                    clock.restart();
                     if let Some((_, at)) = last_write.as_mut() {
                         *at = Instant::now();
                     }
                 }
                 let _ = output.stop();
             }
+            let opening = Instant::now();
             if let Err(e) = output.open(&want) {
                 return SessionOutcome::OutputError {
                     message: e.to_string(),
@@ -3553,6 +3782,7 @@ fn run_session(
                     track_id: stream.item.track_id.clone(),
                 };
             }
+            clock.output = opening.elapsed();
             fire_perf(
                 inner,
                 AudioPerfEvent::OutputOpened {
@@ -3704,6 +3934,8 @@ fn run_session(
                 // of the loop, before the next write.
                 let parked = Instant::now();
                 let mut released: Option<AudioOutputSpec> = None;
+                clock.follow_pause();
+                publish_stall(inner, stream.is_stalled());
                 // End the written audio on silence, not mid-waveform (ALSA).
                 // A failure here is the device going away: the resume's
                 // write reports it.
@@ -3786,6 +4018,7 @@ fn run_session(
                 }
                 // The device drained its ring while nothing was written.
                 output_refills(inner, rate);
+                clock.follow_pause();
                 continue;
             }
             // The source turned the track down after its stored copy had
@@ -3798,6 +4031,7 @@ fn run_session(
                 let at = inner.position_ms.load(Ordering::SeqCst);
                 let item = stream.item.clone();
                 stream = start_track(inner, &item, mode, gen, (at > 0).then_some(at));
+                clock = StartClock::new(inner, &stream, gen, Instant::now());
                 continue 'tracks;
             }
             // Playing on a fallback and the selected device is back: move to
@@ -3816,10 +4050,11 @@ fn run_session(
             // track, a reorder, autoplay appending) can change what follows:
             // re-target the prefetch so the advance stays gapless and can
             // cross-fade. Once the tail is final or being planned, the
-            // advance handles a mismatch instead.
-            if !ended && analysis.is_none() && planned.is_none() {
-                let key = upcoming_key(inner);
-                if key != prefetch_key {
+            // advance handles a mismatch instead. The track's own preload
+            // starts here too, after its first write.
+            if !first_write_of_track && analysis.is_none() && planned.is_none() {
+                let key = Some(upcoming_key(inner));
+                if !ended && key != prefetch_key {
                     prefetch_key = key;
                     // A set-aside next track starts over too: the edit may
                     // have moved it or what follows it (the check below
@@ -3836,7 +4071,9 @@ fn run_session(
                     }
                 }
                 // The next track failed before any audio: set it aside and
-                // decode the one the skip lands on, while this one plays.
+                // decode the one the skip lands on, while this one plays. Also
+                // with the tail final: a preload that started close to the end
+                // fails only now.
                 if dead_next.is_none()
                     && prefetch
                         .as_mut()
@@ -3876,12 +4113,15 @@ fn run_session(
             } else {
                 0
             };
+            let mut head_pending = false;
             if base > 0 {
                 base_frames = base;
                 let head_seconds = automix::head_seconds(&crossfade);
                 if head_seconds > 0.0 {
                     if let Some(next) = prefetch.as_mut() {
-                        next.prefill(head_seconds);
+                        // One that failed gives way on the next pass (above).
+                        head_pending = !next.prefill(head_seconds)
+                            || (dead_next.is_none() && next.failed_before_audio());
                     }
                 }
             }
@@ -3918,8 +4158,9 @@ fn run_session(
                     Err(RecvTimeoutError::Timeout) => {
                         // Out of audio: if the download is waiting for the
                         // network (or the disk is slow), say so; it resumes in
-                        // place when the bytes arrive.
-                        publish_stall(inner, stream.is_stalled());
+                        // place when the bytes arrive. The same for a track
+                        // that is late with its first audio.
+                        publish_stall(inner, stream.is_stalled() || clock.is_late());
                         emit_position_if_due(inner, frames, rate, &mut last_emit);
                         continue;
                     }
@@ -3953,7 +4194,14 @@ fn run_session(
                     Err(TryRecvError::Disconnected) => ended = true,
                 }
             }
-            if ended && target > 0 {
+            // The preload starts with this track's first audio, so after a
+            // seek close to the end (or on a very short track) the opening to
+            // plan against may still be on its way: play on meanwhile, as long
+            // as a whole overlap stays held back.
+            let next_frames = fifo.front().map_or(0, |buf| buf.frames(channels));
+            let await_head =
+                head_pending && analysis.is_none() && fifo_frames >= base + next_frames;
+            if ended && target > 0 && !await_head {
                 // The FIFO is the whole tail: plan the crossing into the next
                 // track, against its pre-read opening when that is the track
                 // that follows.
@@ -3966,7 +4214,6 @@ fn run_session(
                     }
                     // Still analysing: keep playing the tail meanwhile, but not
                     // past where the style's own plan starts its overlap.
-                    let next_frames = fifo.front().map_or(0, |buf| buf.frames(channels));
                     if pending.written + next_frames > pending.fallback.preroll_frames as u64 {
                         if let Some(pending) = analysis.take() {
                             let plan = late_fallback(pending.fallback);
@@ -4189,6 +4436,7 @@ fn run_session(
             frames += source_frames;
             if first_write_of_track {
                 first_write_of_track = false;
+                clock.audio_started();
                 fire_perf(
                     inner,
                     AudioPerfEvent::FirstPcm {
@@ -4407,15 +4655,11 @@ fn run_session(
                         }
                     },
                 };
-                prefetch = match ahead {
-                    Some(next) if Some(&next.item.track_id) == upcoming_track(inner).as_ref() => {
-                        Some(next)
-                    }
-                    stale => {
-                        drop(stale);
-                        start_prefetch(inner, mode, gen)
-                    }
-                };
+                // Anything else is preloaded after this track's first audio.
+                prefetch = ahead
+                    .filter(|next| Some(&next.item.track_id) == upcoming_track(inner).as_ref());
+                prefetch_key = None;
+                clock = StartClock::new(inner, &stream, gen, Instant::now());
                 // Kept even when nothing is left to overlap (Auto's gapless
                 // pick), so the transition is still reported.
                 pending_handoff = handoff;
@@ -5714,6 +5958,7 @@ mod tests {
                         Arc::new(Mutex::new(None)),
                         ticket,
                         Arc::new(Mutex::new(None)),
+                        Arc::default(),
                     );
                 });
                 if let Some(rx) = rx {
@@ -7036,8 +7281,10 @@ mod tests {
         gate.release(1);
         wait_for_order(&order, 2);
         engine.handle(EngineCmd::Next).unwrap();
-        wait_for_order(&order, 3);
+        // Next may have landed on track 2, and 3 is preloaded only once 2 is
+        // heard.
         gate.release(2);
+        wait_for_order(&order, 3);
         gate.release(3);
 
         wait_for(|| !engine.state().playing);
@@ -7878,6 +8125,64 @@ mod tests {
             .map(|i| i.track_id.tidal_id().unwrap())
             .collect();
         assert_eq!(ids, vec![1, 2, 3], "a jump must not reorder the queue");
+    }
+
+    /// Issue #136: a play starts before the content filters know every track,
+    /// so blocked ones leave the queue while it plays.
+    #[test]
+    fn remove_tracks_moves_on_from_a_blocked_current_track() {
+        let (plan, files) = fixture_plan();
+        let gate = Arc::new(Gate::new());
+        let engine = build_engine(
+            Arc::new(GatedResolver {
+                plan,
+                gate: gate.clone(),
+                order: Arc::new(Mutex::new(Vec::new())),
+            }),
+            Arc::new(crate::fetch::MapFetcher { files }),
+            Box::new(NullOutput::new()),
+            Quality::Lossless,
+        );
+        let ids = |engine: &Engine| {
+            let state = engine.state();
+            let id = |i: &QueueItem| i.track_id.tidal_id().unwrap();
+            let queue: Vec<u64> = state.queue.iter().map(id).collect();
+            (state.current.as_ref().map(id), queue)
+        };
+        let blocked = |ids: &[u64]| ids.iter().copied().map(tid).collect::<HashSet<_>>();
+        let context = engine
+            .play(EngineCmd::PlayContext {
+                items: (1..=5).map(item).collect(),
+                start: 1,
+            })
+            .unwrap();
+        engine.remove_tracks(&blocked(&[1, 4])).unwrap();
+        assert_eq!(ids(&engine), (Some(2), vec![2, 3, 5]));
+
+        engine.remove_tracks(&blocked(&[2])).unwrap();
+        assert_eq!(ids(&engine), (Some(3), vec![3, 5]));
+        assert!(engine.state().playing);
+        assert!(
+            engine.extend_context(vec![item(6)], context),
+            "a list still loading must still be able to add its rest"
+        );
+
+        // At the end of the queue the previous kept track takes over.
+        engine.handle(EngineCmd::Next).unwrap();
+        engine.handle(EngineCmd::Next).unwrap();
+        engine.remove_tracks(&blocked(&[6])).unwrap();
+        assert_eq!(ids(&engine), (Some(5), vec![3, 5]));
+
+        engine.handle(EngineCmd::PlayPause).unwrap();
+        engine.remove_tracks(&blocked(&[5])).unwrap();
+        assert_eq!(ids(&engine), (Some(3), vec![3]));
+        assert!(!engine.state().playing, "a paused queue stays paused");
+
+        engine.remove_tracks(&blocked(&[3])).unwrap();
+        assert_eq!(ids(&engine), (None, vec![]));
+        for id in 1..=6 {
+            gate.release(id);
+        }
     }
 
     /// `PlayShuffled` must load every item, turn the shuffle flag on, and
@@ -9801,6 +10106,131 @@ mod tests {
         );
     }
 
+    /// An engine playing tracks 1 and 2 at about real time, whose downloads
+    /// wait for `gate.release(1)`, plus the resolve order.
+    fn slow_download_engine() -> (Engine, NullOutput, Arc<Gate>, Arc<Mutex<Vec<u64>>>) {
+        let (plan, files) = fixture_plan();
+        let gate = Arc::new(Gate::new());
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let output = NullOutput::new();
+        let engine = build_engine(
+            Arc::new(PerTrackResolver {
+                plans: HashMap::from([(1, plan.clone()), (2, plan)]),
+                order: order.clone(),
+            }),
+            Arc::new(GatedFetcher {
+                files,
+                gate: gate.clone(),
+                id: 1,
+            }),
+            Box::new(PacedOutput {
+                inner: output.clone(),
+                per_frame: ABOUT_REAL_TIME,
+            }),
+            Quality::Lossless,
+        );
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2)],
+                start: 0,
+            })
+            .unwrap();
+        (engine, output, gate, order)
+    }
+
+    /// Issue #136: a song change waited for the preload of the song after it,
+    /// which shared the connection.
+    #[test]
+    fn the_next_track_is_preloaded_only_once_this_one_is_heard() {
+        let (_engine, output, gate, order) = slow_download_engine();
+        wait_for_order(&order, 1);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            *order.lock().unwrap(),
+            vec![1],
+            "track 2 was preloaded while track 1 was still loading"
+        );
+
+        gate.release(1);
+        wait_for_order(&order, 2);
+        assert!(wrote_audio(&output), "track 2 was preloaded before audio");
+    }
+
+    #[test]
+    fn a_slow_start_shows_as_waiting_until_there_is_audio() {
+        let (engine, output, gate, _order) = slow_download_engine();
+        wait_for(|| engine.state().buffering);
+        assert!(engine.state().playing);
+        assert!(!wrote_audio(&output));
+
+        gate.release(1);
+        wait_for(|| wrote_audio(&output) && !engine.state().buffering);
+    }
+
+    #[test]
+    fn a_track_paused_while_it_loads_does_not_show_as_waiting() {
+        let (engine, _output, gate, order) = slow_download_engine();
+        wait_for_order(&order, 1);
+        engine.handle(EngineCmd::PlayPause).unwrap();
+        wait_for(|| !engine.state().buffering);
+        std::thread::sleep(SLOW_START + Duration::from_millis(300));
+        assert!(!engine.state().buffering, "a paused track is not late");
+
+        engine.handle(EngineCmd::PlayPause).unwrap();
+        wait_for(|| engine.state().buffering);
+        gate.release(1);
+        wait_for(|| !engine.state().buffering);
+    }
+
+    #[test]
+    fn a_start_reports_where_its_time_went() {
+        let (plan, files) = fixture_plan();
+        let (engine, _output) = engine_with(plan, files);
+        let due = Instant::now() - Duration::from_secs(5);
+        let clock = |resolved: Option<Instant>, stored: Option<&'static str>| {
+            let stages = StartStages::default();
+            stages.read_from(stored);
+            if let Some(at) = resolved {
+                stages.resolved.set(at).unwrap();
+            }
+            StartClock {
+                inner: &engine.inner,
+                generation: engine.inner.generation.load(Ordering::SeqCst),
+                track_id: tid(1),
+                due,
+                stages: Arc::new(stages),
+                output: Duration::from_millis(500),
+                paused: false,
+                started: false,
+            }
+        };
+
+        let (total, stages) = clock(Some(due + Duration::from_secs(3)), None).report();
+        assert!(total >= 5000, "{total}");
+        assert!(stages.starts_with("resolve 3000 ms, download "), "{stages}");
+        assert!(stages.ends_with(", output 500 ms"), "{stages}");
+
+        // A preloaded track was resolved before it was due.
+        let preloaded = clock(Some(due - Duration::from_secs(1)), None);
+        assert!(preloaded.report().1.starts_with("resolve 0 ms, "));
+        let unanswered = clock(None, None);
+        assert_eq!(unanswered.report().1, "still asking for the track");
+        // A stored copy starts without waiting for the answer.
+        let stored = clock(None, Some("cache")).report().1;
+        assert!(stored.starts_with("resolve 0 ms, cache "), "{stored}");
+        let local = clock(Some(due), Some("file")).report().1;
+        assert!(local.starts_with("resolve 0 ms, file "), "{local}");
+
+        let mut paused = clock(None, None);
+        assert!(paused.is_late());
+        engine.inner.paused.store(true, Ordering::SeqCst);
+        paused.follow_pause();
+        assert!(!paused.is_late());
+        engine.inner.paused.store(false, Ordering::SeqCst);
+        paused.follow_pause();
+        assert!(paused.due > due, "due again from the resume");
+    }
+
     /// An engine over `ids` (all the fixture tone) whose output takes real
     /// time per write, plus the resolve order.
     fn queue_edit_engine(ids: &[u64], delay_ms: u64) -> (Engine, NullOutput, Arc<Mutex<Vec<u64>>>) {
@@ -10612,10 +11042,14 @@ mod tests {
         let inner = &rig.engine.inner;
         let generation = inner.generation.load(Ordering::SeqCst);
         let mut seeked = start_track(inner, &item(1), OutputMode::Shared, generation, Some(1000));
-        let Ok(start) = wait_for_info(inner, &mut seeked, generation) else {
+        let mut clock = StartClock::new(inner, &seeked, generation, Instant::now());
+        let Ok(start) = wait_for_info(inner, &mut seeked, generation, &mut clock) else {
             panic!("the seek did not start");
         };
         assert_eq!(start.start_frames, 44_100);
+        // The log says what it was waiting for: the copy, not the answer.
+        let (_, stages) = clock.report();
+        assert!(stages.starts_with("resolve 0 ms, cache "), "{stages}");
         resolver.gate.release(1);
 
         assert_eq!(rig.fetched.load(Ordering::SeqCst), 0);
@@ -10847,6 +11281,7 @@ mod tests {
             Arc::new(Mutex::new(None)),
             engine.inner.ahead_gate.register(true),
             Arc::new(Mutex::new(None)),
+            Arc::default(),
         );
         assert_eq!(cache.size_bytes(), 0, "a seek plan must not be cached");
     }
@@ -10994,7 +11429,7 @@ mod tests {
         tx.send(7).unwrap();
         let lock = Mutex::new(());
         let wake = Condvar::new();
-        match wait_for_stream_event(&lock, &wake, &rx, || None) {
+        match wait_for_stream_event(&lock, &wake, &rx, STREAM_PARK, || None) {
             StreamWait::Event(7) => {}
             other => panic!("expected the queued event, got {other:?}"),
         }
@@ -11012,7 +11447,7 @@ mod tests {
             waker.notify_all();
         });
         let started = std::time::Instant::now();
-        let result = wait_for_stream_event(&lock, &wake, &rx, || None);
+        let result = wait_for_stream_event(&lock, &wake, &rx, STREAM_PARK, || None);
         assert!(
             matches!(result, StreamWait::Woken),
             "expected a bare wake, got {result:?}"
@@ -11027,7 +11462,7 @@ mod tests {
         let lock = Mutex::new(());
         let wake = Condvar::new();
         assert!(matches!(
-            wait_for_stream_event(&lock, &wake, &rx, || None),
+            wait_for_stream_event(&lock, &wake, &rx, STREAM_PARK, || None),
             StreamWait::Disconnected
         ));
     }
@@ -11057,9 +11492,9 @@ mod tests {
             }
         };
         let started = std::time::Instant::now();
-        let mut result = wait_for_stream_event(&lock, &wake, &rx, session_over);
+        let mut result = wait_for_stream_event(&lock, &wake, &rx, STREAM_PARK, session_over);
         while matches!(result, StreamWait::Woken) {
-            result = wait_for_stream_event(&lock, &wake, &rx, session_over);
+            result = wait_for_stream_event(&lock, &wake, &rx, STREAM_PARK, session_over);
         }
         assert!(
             matches!(result, StreamWait::Superseded),
@@ -11074,7 +11509,9 @@ mod tests {
         tx.send(7).unwrap();
         let lock = Mutex::new(());
         let wake = Condvar::new();
-        let result = wait_for_stream_event(&lock, &wake, &rx, || Some(SessionOver::Superseded));
+        let result = wait_for_stream_event(&lock, &wake, &rx, STREAM_PARK, || {
+            Some(SessionOver::Superseded)
+        });
         assert!(
             matches!(result, StreamWait::Superseded),
             "expected superseded, got {result:?}"

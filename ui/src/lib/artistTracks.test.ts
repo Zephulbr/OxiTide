@@ -11,6 +11,7 @@ vi.mock("./api", () => ({
 vi.mock("./trackFlags.svelte", () => ({
   trackFlags: {
     filterPlayable: vi.fn(async (items: TrackRow[], start: number) => ({ items, start })),
+    filterQueued: vi.fn(async (items: TrackRow[]) => items),
   },
 }));
 vi.mock("./playSource.svelte", () => {
