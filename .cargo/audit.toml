@@ -8,11 +8,18 @@
 # docs/superpowers/plans/notes/2026-10-27-v1-security-review.md).
 [advisories]
 ignore = [
-    # zbus: a malformed D-Bus message from a local program can cut OxiTide off
-    # from the bus (Linux only, denial of service: media keys, opening links,
-    # the single-instance check). Fixed in 6.9.0, but tauri-plugin-opener and
-    # tauri-plugin-single-instance still need 5.x; the lockfile's 4.4.0 is not
-    # compiled in. Accepted by the owner 2026-12-27. Remove once both plugins
-    # take zbus 6.
+    # zbus and zvariant: a local program can cut a program off from D-Bus, use
+    # up its memory or stop its service (denial of service). What OxiTide
+    # compiles (Linux only) is patched: zbus 5.19.3, zvariant 5.15.3. These
+    # entries are only for zbus 4.4.0 and zvariant 4.2.0, which are in the
+    # lockfile but in no build: keyring 3's `crypto-rust` feature names
+    # secret-service 4, an optional dependency that OxiTide does not turn on.
+    # `cargo tree --workspace --target all --all-features -i zbus@4.4.0` prints
+    # nothing. An entry covers every version, so never let the lockfile go
+    # below zbus 5.19.3 or zvariant 5.15.2. Remove them once keyring no longer
+    # names secret-service 4.
     "RUSTSEC-2026-0724",
+    "RUSTSEC-2026-0740",
+    "RUSTSEC-2026-0741",
+    "RUSTSEC-2026-0752",
 ]

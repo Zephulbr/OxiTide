@@ -1,5 +1,11 @@
 import { SvelteMap } from "svelte/reactivity";
-import { api } from "./api";
+import { api, type TrackFlag } from "./api";
+
+/// What a play looks up first: the song it starts with and the ones after it
+/// that fit the same TIDAL request (`TRACK_FLAGS_BATCH` in track_flags.rs).
+const START_WINDOW = 20;
+/// The longest a play waits for that lookup (`START_CHECK` in track_flags.rs).
+const START_CHECK_MS = 1000;
 
 export interface TrackFlagInfo {
   explicit: boolean | null;
@@ -32,10 +38,16 @@ export interface TrackFlagsStore {
   isBlocked(track: TrackLike): boolean;
   blockReasons(track: TrackLike): ("explicit" | "ai")[];
   labels(track: TrackLike): ("explicit" | "ai")[];
+  /// The tracks a play from `start` sends, or null when all are hidden. Waits
+  /// only for the song it starts with: the app checks the rest of the queue
+  /// while it plays (issue #136).
   filterPlayable<T extends TrackLike>(
     tracks: readonly T[],
     start: number,
   ): Promise<Playable<T> | null>;
+  /// The tracks to add to a queue, none when all are hidden. Nothing waits to
+  /// hear them, so every flag is looked up first.
+  filterQueued<T extends TrackLike>(tracks: readonly T[]): Promise<T[]>;
   reset(): void;
 }
 
@@ -56,6 +68,8 @@ export function createTrackFlags(): TrackFlagsStore {
   const flags = new SvelteMap<number, TrackFlagInfo>();
   const pending = new Set<number>();
   let flushing: Promise<void> | null = null;
+  /// Settles once every play filtered so far has been sent.
+  let playsSent: Promise<void> = Promise.resolve();
 
   function known(id: number): boolean {
     return flags.get(id)?.fetched === true;
@@ -94,6 +108,17 @@ export function createTrackFlags(): TrackFlagsStore {
     }
   }
 
+  function merge(rows: readonly TrackFlag[]) {
+    for (const row of rows) {
+      const entry = flags.get(row.track_id);
+      flags.set(row.track_id, {
+        explicit: row.explicit ?? entry?.explicit ?? null,
+        ai: row.ai ?? entry?.ai ?? null,
+        fetched: true,
+      });
+    }
+  }
+
   async function ensure(ids: readonly number[]): Promise<void> {
     // Enrich for blocking or for tagging; labels-off and no filter is a no-op.
     if (!blockAi && !showLabels) return;
@@ -109,15 +134,7 @@ export function createTrackFlags(): TrackFlagsStore {
         const batch = [...pending];
         pending.clear();
         try {
-          const rows = await api.getTrackFlags(batch);
-          for (const row of rows) {
-            const entry = flags.get(row.track_id);
-            flags.set(row.track_id, {
-              explicit: row.explicit ?? entry?.explicit ?? null,
-              ai: row.ai ?? entry?.ai ?? null,
-              fetched: true,
-            });
-          }
+          merge(await api.getTrackFlags(batch));
         } catch {
           // Fail open: unknown flags never block playback.
         } finally {
@@ -152,16 +169,48 @@ export function createTrackFlags(): TrackFlagsStore {
     return reasons;
   }
 
+  /// Its own request, not `ensure`'s: that one may be busy with a long list.
+  async function checkStart(tracks: readonly TrackLike[], start: number): Promise<void> {
+    const first = tracks[start];
+    if (!first || known(first.id)) return;
+    const window = tracks.slice(start, start + START_WINDOW).map((track) => track.id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<void>((resolve) => (timer = setTimeout(resolve, START_CHECK_MS)));
+    const lookup = api
+      .getTrackFlags(window.filter((id) => !known(id)))
+      .then(merge)
+      .catch(() => {
+        // Fail open: unknown flags never block playback.
+      });
+    await Promise.race([lookup, limit]);
+    clearTimeout(timer);
+  }
+
+  /// `checkStart`, letting plays through in the order they were clicked: a
+  /// slower lookup must not send an older play after a newer one.
+  async function checkInTurn(tracks: readonly TrackLike[], start: number): Promise<void> {
+    const mine = Promise.all([playsSent, checkStart(tracks, start)]);
+    // The next play waits a task longer, for this one's caller to send it.
+    playsSent = mine.then(() => new Promise((resolve) => setTimeout(resolve)));
+    await mine;
+  }
+
   async function filterPlayable<T extends TrackLike>(
     tracks: readonly T[],
     start: number,
   ): Promise<Playable<T> | null> {
     recordTracks(tracks);
-    if (blockAi) await ensure(tracks.map((track) => track.id));
+    if (blockAi) await checkInTurn(tracks, start);
     const items = tracks.filter((track) => !isBlocked(track));
     if (items.length === 0) return null;
     const kept = items.map((track) => track.id);
     return { items, start: remapStart(tracks.map((track) => track.id), kept, start) };
+  }
+
+  async function filterQueued<T extends TrackLike>(tracks: readonly T[]): Promise<T[]> {
+    recordTracks(tracks);
+    if (blockAi) await ensure(tracks.map((track) => track.id));
+    return tracks.filter((track) => !isBlocked(track));
   }
 
   // The toggles mirror global config, not account state, so they survive a
@@ -191,6 +240,7 @@ export function createTrackFlags(): TrackFlagsStore {
     blockReasons,
     labels,
     filterPlayable,
+    filterQueued,
     reset,
   };
 }

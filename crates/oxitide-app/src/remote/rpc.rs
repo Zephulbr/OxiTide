@@ -5,6 +5,7 @@
 
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_tidal::models::ArtistDiscography;
+use oxitide_tidal::pages::is_page_path;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -51,6 +52,7 @@ pub const ALLOWLIST: &[&str] = &[
     "search",
     "get_home",
     "get_explore",
+    "get_page",
     "get_for_you",
     "get_favorite_mixes",
     "get_mix",
@@ -145,6 +147,9 @@ pub enum RemoteCommand {
     },
     GetHome,
     GetExplore,
+    GetPage {
+        path: String,
+    },
     GetForYou,
     GetFavoriteMixes,
     GetMix {
@@ -478,6 +483,13 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         },
         "get_home" => C::GetHome,
         "get_explore" => C::GetExplore,
+        "get_page" => {
+            let path = args!(params, { path: String });
+            if !is_page_path(&path) {
+                return Err(RpcError::bad_params("not a TIDAL page"));
+            }
+            C::GetPage { path }
+        }
         "get_for_you" => C::GetForYou,
         "get_favorite_mixes" => C::GetFavoriteMixes,
         "get_mix" => C::GetMix {
@@ -661,6 +673,7 @@ pub async fn execute<R: Runtime>(
         C::Search { query } => json(commands::search(state, query).await),
         C::GetHome => json(commands::get_home(state).await),
         C::GetExplore => json(commands::get_explore(state).await),
+        C::GetPage { path } => json(commands::get_page(state, path).await),
         C::GetForYou => json(commands::get_for_you(state).await),
         C::GetFavoriteMixes => json(commands::get_favorite_mixes(state).await),
         C::GetMix { id } => json(commands::get_mix(state, id).await),
@@ -748,7 +761,6 @@ mod tests {
         "get_track_credits",
         "get_playlist_tracks",
         "get_feed",
-        "get_page",
         // Desktop Home's Rewind link and listening-history row; the phone's
         // Home has neither.
         "get_home_extras",
@@ -953,6 +965,7 @@ mod tests {
                 json!({"offset": 0, "limit": 50})
             }
             "search" => json!({"query": "x"}),
+            "get_page" => json!({"path": "pages/genre_hip_hop"}),
             "get_mix" | "get_playlist" => json!({"id": "abc"}),
             "get_track_radio" => json!({"trackId": 1}),
             "get_artist_radio" | "get_similar_artists" | "get_artist_page" => {
@@ -1118,6 +1131,26 @@ mod tests {
             parse("get_collection_items", json!({})).is_ok(),
             "no folder means root"
         );
+    }
+
+    #[test]
+    fn only_tidal_pages_open_by_path() {
+        for bad in [
+            "",
+            "pages/",
+            "pages/../users/1",
+            "pages/x?limit=1",
+            "/pages/x",
+            "users/1/favorites",
+            "https://evil.example/pages/x",
+        ] {
+            let err = parse("get_page", json!({"path": bad})).unwrap_err();
+            assert_eq!(err.code, "bad_params", "{bad:?}");
+        }
+        match parse("get_page", json!({"path": "pages/genre_jazz"})).unwrap() {
+            RemoteCommand::GetPage { path } => assert_eq!(path, "pages/genre_jazz"),
+            other => panic!("unexpected {other:?}"),
+        }
     }
 
     #[test]

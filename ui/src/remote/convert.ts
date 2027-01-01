@@ -133,6 +133,9 @@ export interface Tile {
   image: string;
   round: boolean;
   route: RemoteRoute | null;
+  /// A promotion linking out: a `https://tidal.com/...` page (validated in Rust)
+  /// for the phone's browser.
+  url?: string | null;
   /// A playable feed track (no route): tapping plays it.
   track: RowTrack | null;
 }
@@ -147,6 +150,7 @@ export function tileForItem(item: PageItem, index: number): Tile {
     image: art(item.artwork),
     round,
     route: routeForItem(item),
+    url: item.url,
     track: isPlayableTrack(item) ? fromPageItem(item) : null,
   };
 }

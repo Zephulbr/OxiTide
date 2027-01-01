@@ -58,6 +58,8 @@ pub struct AppState {
     pub history: Mutex<Option<Arc<crate::history::HistoryStore>>>,
     /// Content-blocking flag cache; `None` only before startup wiring.
     pub track_flags: Mutex<Option<Arc<crate::track_flags::TrackFlagsStore>>>,
+    /// The background check of the playing queue against the content filters.
+    filter_sweep: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// System tray handle; `None` when the tray could not be created.
     pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
     /// The tray menu's items, relabelled when the shell language changes.
@@ -244,6 +246,15 @@ impl AppState {
 
     pub fn track_flags(&self) -> Option<Arc<crate::track_flags::TrackFlagsStore>> {
         self.track_flags.lock().unwrap().clone()
+    }
+
+    /// Replace the queue check (`None` only stops it): one at a time, for the
+    /// newest play.
+    pub fn set_filter_sweep(&self, sweep: Option<tauri::async_runtime::JoinHandle<()>>) {
+        let old = std::mem::replace(&mut *self.filter_sweep.lock().unwrap(), sweep);
+        if let Some(old) = old {
+            old.abort();
+        }
     }
 
     pub fn album_dates(&self) -> Arc<crate::album_dates::AlbumDatesStore> {
